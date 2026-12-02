@@ -2,7 +2,7 @@ import { DashboardCard } from "@dashboard/components/Card";
 import { type OrderLineFragment } from "@dashboard/graphql";
 import { commonMessages } from "@dashboard/intl";
 import { Box, Button } from "@saleor/macaw-ui-next";
-import { PackageIcon, TruckIcon } from "lucide-react";
+import { MailIcon, PackageIcon, TruckIcon } from "lucide-react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import { OrderCardTitle } from "../OrderCardTitle/OrderCardTitle";
@@ -16,6 +16,7 @@ interface OrderUnfulfilledProductsCardProps {
   lines: OrderLineFragment[];
   onFulfill: () => void;
   onCreateEkartParcel?: () => void;
+  onCreateDaaklyParcel?: () => void;
   loading: boolean;
   onOrderLineShowMetadata: (id: string) => void;
 }
@@ -27,6 +28,7 @@ const OrderUnfulfilledProductsCard = ({
   lines,
   onFulfill,
   onCreateEkartParcel,
+  onCreateDaaklyParcel,
   loading,
 }: OrderUnfulfilledProductsCardProps) => {
   const classes = useStyles();
@@ -54,6 +56,17 @@ const OrderUnfulfilledProductsCard = ({
                   >
                     <TruckIcon size={16} />
                     <span>Create Ekart Parcel</span>
+                  </Button>
+                )}
+                {onCreateDaaklyParcel && (
+                  <Button
+                    data-test-id="create-daakly-parcel-button"
+                    variant="secondary"
+                    onClick={onCreateDaaklyParcel}
+                    disabled={loading}
+                  >
+                    <MailIcon size={16} />
+                    <span>Create Daakly Parcel</span>
                   </Button>
                 )}
                 <Button

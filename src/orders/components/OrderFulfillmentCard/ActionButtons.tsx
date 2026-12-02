@@ -5,7 +5,7 @@ import { DEFAULT_ICON_SIZE } from "@dashboard/icons/utils";
 import { buttonMessages, commonMessages } from "@dashboard/intl";
 import { orderPaymentRefundUrl } from "@dashboard/orders/urls";
 import { Box, Button, Text } from "@saleor/macaw-ui-next";
-import { CheckIcon, PrinterIcon, TruckIcon } from "lucide-react";
+import { CheckIcon, MailIcon, PrinterIcon, TruckIcon } from "lucide-react";
 import { FormattedMessage } from "react-intl";
 
 import { RefundedIcon } from "../../../icons/RefundedIcon";
@@ -24,6 +24,10 @@ interface ActionButtonsProps {
   ekartLabelLoading?: boolean;
   onCreateEkartParcel?: () => void;
   onPrintEkartLabel?: () => void;
+  isDaaklyActive?: boolean;
+  daaklyLabelLoading?: boolean;
+  onCreateDaaklyParcel?: () => void;
+  onPrintDaaklyLabel?: () => void;
 }
 
 const statusesToShow = [
@@ -45,6 +49,10 @@ export const ActionButtons = ({
   ekartLabelLoading,
   onCreateEkartParcel,
   onPrintEkartLabel,
+  isDaaklyActive,
+  daaklyLabelLoading,
+  onCreateDaaklyParcel,
+  onPrintDaaklyLabel,
 }: ActionButtonsProps) => {
   const navigate = useNavigator();
   const hasTrackingNumber = !!trackingNumber;
@@ -99,9 +107,20 @@ export const ActionButtons = ({
           <span>{ekartLabelLoading ? "Loading Label..." : "Print Ekart Label"}</span>
         </Button>
       )}
+      {isDaaklyActive && onPrintDaaklyLabel && (
+        <Button
+          data-test-id="print-daakly-label-button"
+          variant="primary"
+          onClick={onPrintDaaklyLabel}
+          disabled={daaklyLabelLoading}
+        >
+          <PrinterIcon size={DEFAULT_ICON_SIZE} />
+          <span>{daaklyLabelLoading ? "Loading Label..." : "Print Daakly Label"}</span>
+        </Button>
+      )}
       <Button
         data-test-id="edit-tracking-button"
-        variant={isEkartActive ? "secondary" : "primary"}
+        variant={isEkartActive || isDaaklyActive ? "secondary" : "primary"}
         onClick={onTrackingCodeAdd}
       >
         <TruckIcon size={DEFAULT_ICON_SIZE} />
@@ -118,6 +137,16 @@ export const ActionButtons = ({
         >
           <TruckIcon size={DEFAULT_ICON_SIZE} />
           <span>Create Ekart Parcel</span>
+        </Button>
+      )}
+      {onCreateDaaklyParcel && (
+        <Button
+          data-test-id="create-daakly-parcel-fulfillment-button"
+          variant="secondary"
+          onClick={onCreateDaaklyParcel}
+        >
+          <MailIcon size={DEFAULT_ICON_SIZE} />
+          <span>Create Daakly Parcel</span>
         </Button>
       )}
       <Button variant="primary" onClick={onTrackingCodeAdd} data-test-id="add-tracking-button">

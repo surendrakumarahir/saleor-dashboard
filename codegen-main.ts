@@ -24,6 +24,9 @@ const config: CodegenConfig = {
     // ekart module uses custom types not in main schema
     "!./src/ekart/queries.ts",
     "!./src/ekart/**/*.ts",
+    // daakly module uses custom types not in main schema
+    "!./src/daakly/queries.ts",
+    "!./src/daakly/**/*.ts",
   ],
   generates: {
     "./src/graphql/fragmentTypes.generated.ts": {

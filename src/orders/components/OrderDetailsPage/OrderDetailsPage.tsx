@@ -97,6 +97,14 @@ interface OrderDetailsPageProps {
   onPrintEkartLabel?: (trackingId: string) => void;
   onCancelEkartParcel?: (fulfillmentId: string, trackingId: string) => void;
   ekartLabelLoadingTrackingId?: string | null;
+  onCreateDaaklyParcel?: (fulfillmentId?: string) => void;
+  onPrintDaaklyLabel?: (fulfillmentId: string) => void;
+  onCancelDaaklyParcel?: (
+    fulfillmentId: string,
+    consignment: string,
+    labelDownloaded: boolean,
+  ) => void;
+  daaklyLabelLoadingFulfillmentId?: string | null;
   onTransactionAction: (transactionId: string, actionType: TransactionActionEnum) => any;
   onAddManualTransaction: () => any;
   onRefundAdd: () => void;
@@ -132,6 +140,10 @@ const OrderDetailsPage = (props: OrderDetailsPageProps) => {
     onPrintEkartLabel,
     onCancelEkartParcel,
     ekartLabelLoadingTrackingId,
+    onCreateDaaklyParcel,
+    onPrintDaaklyLabel,
+    onCancelDaaklyParcel,
+    daaklyLabelLoadingFulfillmentId,
     onOrderReturn,
     onOrderLineAdd,
     onOrderLineChange,
@@ -252,6 +264,9 @@ const OrderDetailsPage = (props: OrderDetailsPageProps) => {
                   onCreateEkartParcel={
                     onCreateEkartParcel ? () => onCreateEkartParcel() : undefined
                   }
+                  onCreateDaaklyParcel={
+                    onCreateDaaklyParcel ? () => onCreateDaaklyParcel() : undefined
+                  }
                   loading={loading}
                   onOrderLineShowMetadata={onOrderLineShowMetadata}
                 />
@@ -295,6 +310,24 @@ const OrderDetailsPage = (props: OrderDetailsPageProps) => {
                   ekartLabelLoading={Boolean(
                     ekartLabelLoadingTrackingId &&
                       fulfillment.trackingNumber === ekartLabelLoadingTrackingId,
+                  )}
+                  onCreateDaaklyParcel={
+                    onCreateDaaklyParcel && canFulfill
+                      ? () => onCreateDaaklyParcel(fulfillment.id)
+                      : undefined
+                  }
+                  onPrintDaaklyLabel={
+                    onPrintDaaklyLabel ? () => onPrintDaaklyLabel(fulfillment.id) : undefined
+                  }
+                  onCancelDaaklyParcel={
+                    onCancelDaaklyParcel
+                      ? (consignment, labelDownloaded) =>
+                          onCancelDaaklyParcel(fulfillment.id, consignment, labelDownloaded)
+                      : undefined
+                  }
+                  daaklyLabelLoading={Boolean(
+                    daaklyLabelLoadingFulfillmentId &&
+                      fulfillment.id === daaklyLabelLoadingFulfillmentId,
                   )}
                 />
               ))}
