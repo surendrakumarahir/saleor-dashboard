@@ -1,10 +1,11 @@
 // @ts-strict-ignore
-import { type FetchResult, useApolloClient, useMutation } from "@apollo/client";
+import { type FetchResult, useApolloClient, useMutation, useQuery } from "@apollo/client";
 import { WindowTitle } from "@dashboard/components/WindowTitle";
 import {
   DAAKLY_CANCEL_SHIPMENT_MUTATION,
   DAAKLY_DOWNLOAD_LABEL_MUTATION,
 } from "@dashboard/daakly/queries";
+import { SHIPPING_PROVIDER_SETTINGS_QUERY } from "@dashboard/ekart/providerSettings";
 import {
   EKART_CANCEL_SHIPMENT_MUTATION,
   EKART_DOWNLOAD_LABEL_MUTATION,
@@ -230,6 +231,11 @@ export const OrderNormalDetails = ({
   const [cancelDaaklyShipment, { loading: cancelingDaakly }] = useMutation(
     DAAKLY_CANCEL_SHIPMENT_MUTATION,
   );
+  const { data: providerSettingsData } = useQuery(SHIPPING_PROVIDER_SETTINGS_QUERY, {
+    fetchPolicy: "cache-and-network",
+  });
+  const ekartEnabled = providerSettingsData?.shippingProviderSettings?.ekartEnabled ?? true;
+  const daaklyEnabled = providerSettingsData?.shippingProviderSettings?.daaklyEnabled ?? true;
 
   const refetchOrder = async () => {
     await apolloClient.refetchQueries({
@@ -516,11 +522,14 @@ export const OrderNormalDetails = ({
             open: true,
           })
         }
-        onCreateEkartParcel={fulfillmentId =>
-          setEkartModalState({
-            open: true,
-            fulfillmentId,
-          })
+        onCreateEkartParcel={
+          ekartEnabled
+            ? fulfillmentId =>
+                setEkartModalState({
+                  open: true,
+                  fulfillmentId,
+                })
+            : undefined
         }
         onPrintEkartLabel={handlePrintEkartLabel}
         onCancelEkartParcel={(fulfillmentId, trackingId) =>
@@ -532,11 +541,14 @@ export const OrderNormalDetails = ({
           })
         }
         ekartLabelLoadingTrackingId={ekartLabelLoadingTrackingId}
-        onCreateDaaklyParcel={fulfillmentId =>
-          setDaaklyModalState({
-            open: true,
-            fulfillmentId,
-          })
+        onCreateDaaklyParcel={
+          daaklyEnabled
+            ? fulfillmentId =>
+                setDaaklyModalState({
+                  open: true,
+                  fulfillmentId,
+                })
+            : undefined
         }
         onPrintDaaklyLabel={handlePrintDaaklyLabel}
         onCancelDaaklyParcel={(fulfillmentId, consignment, labelDownloaded) =>

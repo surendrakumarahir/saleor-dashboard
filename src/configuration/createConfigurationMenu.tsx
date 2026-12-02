@@ -12,6 +12,7 @@ import StaffMembers from "@dashboard/icons/StaffMembers";
 import Taxes from "@dashboard/icons/Taxes";
 import Warehouses from "@dashboard/icons/Warehouses";
 import { sectionNames } from "@dashboard/intl";
+import { orderSettingsPath } from "@dashboard/orders/urls";
 import { permissionGroupListUrl } from "@dashboard/permissionGroups/urls";
 import { productTypeListUrl } from "@dashboard/productTypes/urls";
 import { refundsSettingsPath } from "@dashboard/refundsSettings/urls";
@@ -136,6 +137,14 @@ export function createConfigurationMenu(intl: IntlShape): MenuSection[] {
           title: intl.formatMessage(sectionNames.warehouses),
           url: warehouseSection,
           testId: "configuration-menu-warehouses",
+        },
+        {
+          description: "Enable or disable Ekart and Daakly parcel shipping",
+          icon: <ShippingMethods />,
+          permissions: [PermissionEnum.MANAGE_ORDERS],
+          title: "Shipping Providers (Ekart / Daakly)",
+          url: orderSettingsPath,
+          testId: "configuration-menu-shipping-providers",
         },
       ],
     },
