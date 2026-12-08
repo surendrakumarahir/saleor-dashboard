@@ -1,5 +1,16 @@
 import { useMutation, useQuery } from "@apollo/client";
-import { ArrowLeft, Edit, FolderTree, Hash, MessageSquare, Plus, Search, Tag, Trash2, X } from "lucide-react";
+import {
+  ArrowLeft,
+  Edit,
+  FolderTree,
+  Hash,
+  MessageSquare,
+  Plus,
+  Search,
+  Tag,
+  Trash2,
+  X,
+} from "lucide-react";
 import type * as React from "react";
 import { useMemo, useState } from "react";
 import { useHistory } from "react-router";

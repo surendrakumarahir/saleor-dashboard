@@ -1,4 +1,5 @@
 import { useMutation, useQuery } from "@apollo/client";
+import { TablePagination } from "@dashboard/components/TablePagination";
 import { getBlogPostPreviewUrl, getStorefrontUrl } from "@dashboard/config";
 import { Text } from "@saleor/macaw-ui-next";
 import {
@@ -11,13 +12,13 @@ import {
   Edit,
   Eye,
   FileText,
+  MessageSquare,
   Plus,
   Search,
   Sparkles,
   Tag,
   Trash2,
   Users,
-  MessageSquare,
 } from "lucide-react";
 import type * as React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -49,8 +50,13 @@ export const BlogListPage: React.FC = () => {
   const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
 
   // Pagination state
-  const pageSize = 15;
-  const [afterCursor, _setAfterCursor] = useState<string | null>(null);
+  const [pageSize, setPageSize] = useState<number>(20);
+  const [cursor, setCursor] = useState<{ after?: string; before?: string }>({});
+
+  const handlePageSizeChange = (nextSize: number) => {
+    setPageSize(nextSize);
+    setCursor({});
+  };
 
   // Queries
   const {
@@ -64,11 +70,27 @@ export const BlogListPage: React.FC = () => {
         status: statusFilter !== "ALL" ? statusFilter : undefined,
         categorySlug: categoryFilter !== "ALL" ? categoryFilter : undefined,
       },
-      first: pageSize,
-      after: afterCursor,
+      first: cursor.before ? undefined : pageSize,
+      after: cursor.after,
+      last: cursor.before ? pageSize : undefined,
+      before: cursor.before,
     },
     fetchPolicy: "network-only",
   });
+
+  const pageInfo = postsData?.blogPosts?.pageInfo;
+
+  const loadNextPage = () => {
+    if (pageInfo?.hasNextPage && pageInfo.endCursor) {
+      setCursor({ after: pageInfo.endCursor });
+    }
+  };
+
+  const loadPreviousPage = () => {
+    if (pageInfo?.hasPreviousPage && pageInfo.startCursor) {
+      setCursor({ before: pageInfo.startCursor });
+    }
+  };
 
   const { data: categoriesData } = useQuery(GET_BLOG_CATEGORIES, {
     variables: { first: 50 },
@@ -98,7 +120,9 @@ export const BlogListPage: React.FC = () => {
 
     return categoriesData.blogCategories.edges
       .map((e: { node: BlogCategory }) => e?.node)
-      .filter((node: BlogCategory | null | undefined): node is BlogCategory => Boolean(node && node.id));
+      .filter((node: BlogCategory | null | undefined): node is BlogCategory =>
+        Boolean(node && node.id),
+      );
   }, [categoriesData]);
 
   // Real-time Blog Views tracking state from Storefront API
@@ -386,7 +410,10 @@ export const BlogListPage: React.FC = () => {
             type="text"
             placeholder="Search articles by title or keyword..."
             value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
+            onChange={e => {
+              setSearchQuery(e.target.value);
+              setCursor({});
+            }}
             style={{
               width: "100%",
               padding: "8px 12px 8px 36px",
@@ -401,7 +428,10 @@ export const BlogListPage: React.FC = () => {
         {/* Status Filter */}
         <select
           value={statusFilter}
-          onChange={e => setStatusFilter(e.target.value)}
+          onChange={e => {
+            setStatusFilter(e.target.value);
+            setCursor({});
+          }}
           style={{
             padding: "8px 12px",
             borderRadius: "6px",
@@ -422,7 +452,10 @@ export const BlogListPage: React.FC = () => {
         {/* Category Filter */}
         <select
           value={categoryFilter}
-          onChange={e => setCategoryFilter(e.target.value)}
+          onChange={e => {
+            setCategoryFilter(e.target.value);
+            setCursor({});
+          }}
           style={{
             padding: "8px 12px",
             borderRadius: "6px",
@@ -446,6 +479,7 @@ export const BlogListPage: React.FC = () => {
               setSearchQuery("");
               setStatusFilter("ALL");
               setCategoryFilter("ALL");
+              setCursor({});
             }}
             style={{
               padding: "8px 12px",
@@ -815,6 +849,20 @@ export const BlogListPage: React.FC = () => {
             </tbody>
           </table>
         )}
+      </div>
+
+      {/* Pagination */}
+      <div style={{ paddingTop: "8px" }}>
+        <TablePagination
+          component="div"
+          rowNumber={pageSize}
+          onRowNumberChange={handlePageSizeChange}
+          hasNextPage={pageInfo?.hasNextPage ?? false}
+          hasPreviousPage={pageInfo?.hasPreviousPage ?? false}
+          onNextPage={loadNextPage}
+          onPreviousPage={loadPreviousPage}
+          disabled={postsLoading}
+        />
       </div>
 
       {/* Delete Confirmation Modal */}
