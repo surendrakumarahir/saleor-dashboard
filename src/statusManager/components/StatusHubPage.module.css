@@ -1,0 +1,435 @@
+.pageContainer {
+  padding: 8px 24px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+.topFilterBar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.searchWrap {
+  flex: 1 1 240px;
+  max-width: 360px;
+}
+
+.controlsRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.controlsGroup {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.kpiGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 12px;
+}
+
+.kpiCard {
+  background: var(--mu-colors-background-default1, #ffffff);
+  border: 1px solid var(--mu-colors-border-default1, #e2e8f0);
+  border-radius: 8px;
+  padding: 14px 16px;
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+  min-width: 0;
+}
+
+.kpiCard:hover {
+  border-color: var(--mu-colors-border-accent1, #28234a);
+}
+
+.tabsBar {
+  display: flex;
+  gap: 6px;
+  border-bottom: 1px solid var(--mu-colors-border-default1, #e2e8f0);
+  flex-wrap: wrap;
+}
+
+.tabButton {
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--mu-colors-text-default2, #64748b);
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.tabButtonActive {
+  color: var(--mu-colors-text-default1, #0f172a);
+  border-bottom-color: var(--mu-colors-text-default1, #0f172a);
+}
+
+.kanbanBoard {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(225px, 1fr));
+  gap: 12px;
+  overflow-x: auto;
+  padding-bottom: 8px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.kanbanCol {
+  background: var(--mu-colors-background-default2, #f4f5f7);
+  border: 1px solid var(--mu-colors-border-default1, #e2e8f0);
+  border-radius: 8px;
+  padding: 10px;
+  min-height: 380px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.kanbanColIssue {
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.kanbanColHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 2px 4px;
+}
+
+.orderCard {
+  background: var(--mu-colors-background-default1, #ffffff);
+  border: 1px solid var(--mu-colors-border-default1, #e2e8f0);
+  border-radius: 8px;
+  padding: 10px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.orderCard:hover {
+  border-color: var(--mu-colors-border-accent1, #28234a);
+}
+
+.orderCardDelayed {
+  border-left: 3px solid #dc2626;
+}
+
+.tableWrapper {
+  background: var(--mu-colors-background-default1, #ffffff);
+  border: 1px solid var(--mu-colors-border-default1, #e2e8f0);
+  border-radius: 8px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
+}
+
+.table {
+  width: 100%;
+  min-width: 640px;
+  border-collapse: collapse;
+}
+
+.table th,
+.table td {
+  padding: 10px 14px;
+  text-align: left;
+  border-bottom: 1px solid var(--mu-colors-border-default1, #e2e8f0);
+  font-size: 13px;
+}
+
+.table th {
+  background: var(--mu-colors-background-default2, #f8fafc);
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--mu-colors-text-default2, #64748b);
+  white-space: nowrap;
+}
+
+.table tr:hover td {
+  background: var(--mu-colors-background-default2, #f8fafc);
+}
+
+.pillBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pillSuccess {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.pillWarning {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.pillDanger {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.pillInfo {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.pillPurple {
+  background: #f3e8ff;
+  color: #6b21a8;
+}
+
+.nativeSelect {
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--mu-colors-border-default1, #cbd5e1);
+  background: var(--mu-colors-background-default1, #ffffff);
+  color: var(--mu-colors-text-default1, #0f172a);
+  font-size: 13px;
+  max-width: 100%;
+}
+
+.revenueGrid {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 14px;
+}
+
+.panelCard {
+  background: var(--mu-colors-background-default1, #ffffff);
+  border: 1px solid var(--mu-colors-border-default1, #e2e8f0);
+  border-radius: 8px;
+  padding: 16px;
+  min-width: 0;
+}
+
+.barTrack {
+  height: 10px;
+  background: #e2e8f0;
+  border-radius: 999px;
+  overflow: hidden;
+  display: flex;
+  margin-top: 4px;
+}
+
+.barPaid {
+  background: #16a34a;
+  height: 100%;
+}
+
+.barCod {
+  background: #7c3aed;
+  height: 100%;
+}
+
+.barPending {
+  background: #d97706;
+  height: 100%;
+}
+
+.chartScroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 6px;
+}
+
+.chartBarsRow {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  height: 220px;
+  padding: 16px 8px 8px;
+  border-bottom: 1px solid var(--mu-colors-border-default1, #e2e8f0);
+  min-width: 100%;
+}
+
+.chartCol {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 1 0 48px;
+  max-width: 72px;
+  height: 100%;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.chartColStack {
+  width: 28px;
+  height: 165px;
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-start;
+  background: var(--mu-colors-background-default2, #f1f5f9);
+  border-radius: 6px 6px 2px 2px;
+  overflow: hidden;
+}
+
+.chartSegPaid {
+  background: #16a34a;
+  width: 100%;
+  transition: height 0.2s ease;
+}
+
+.chartSegCod {
+  background: #7c3aed;
+  width: 100%;
+  transition: height 0.2s ease;
+}
+
+.chartSegPending {
+  background: #d97706;
+  width: 100%;
+  transition: height 0.2s ease;
+}
+
+.drawerBackdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.35);
+  z-index: 1200;
+}
+
+.drawerPanel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  width: 460px;
+  max-width: 100vw;
+  height: 100vh;
+  background: var(--mu-colors-background-default1, #ffffff);
+  z-index: 1201;
+  box-shadow: -8px 0 24px rgba(15, 23, 42, 0.16);
+  display: flex;
+  flex-direction: column;
+}
+
+.drawerBody {
+  padding: 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.timelineDot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #cbd5e1;
+  flex-shrink: 0;
+}
+
+.timelineDotDone {
+  background: #16a34a;
+}
+
+.personalForm {
+  display: grid;
+  grid-template-columns: 1fr 130px 110px 145px auto;
+  gap: 8px;
+  align-items: center;
+  background: var(--mu-colors-background-default1, #ffffff);
+  border: 1px solid var(--mu-colors-border-default1, #e2e8f0);
+  border-radius: 8px;
+  padding: 12px;
+}
+
+@media (max-width: 960px) {
+  .pageContainer {
+    padding: 0 16px 24px;
+    gap: 12px;
+  }
+  .revenueGrid {
+    grid-template-columns: 1fr;
+  }
+  .personalForm {
+    grid-template-columns: 1fr 1fr;
+  }
+  .personalForm > *:first-child {
+    grid-column: 1 / -1;
+  }
+  .personalForm > button {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+}
+
+@media (max-width: 640px) {
+  .pageContainer {
+    padding: 8px 12px 20px;
+    gap: 10px;
+  }
+  .topFilterBar {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .searchWrap {
+    max-width: 100%;
+  }
+  .kpiGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .kpiCard {
+    padding: 10px 12px;
+  }
+  .tabsBar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .tabsBar::-webkit-scrollbar {
+    display: none;
+  }
+  .tabButton {
+    padding: 9px 10px;
+    font-size: 12px;
+  }
+  .kanbanBoard {
+    grid-template-columns: repeat(7, 82vw);
+    scroll-snap-type: x mandatory;
+  }
+  .kanbanCol {
+    scroll-snap-align: start;
+    min-height: 320px;
+  }
+  .controlsGroup {
+    width: 100%;
+  }
+  .controlsGroup > input,
+  .controlsGroup > select {
+    flex: 1 1 140px;
+  }
+  .personalForm {
+    grid-template-columns: 1fr;
+  }
+  .drawerPanel {
+    width: 100vw;
+  }
+}

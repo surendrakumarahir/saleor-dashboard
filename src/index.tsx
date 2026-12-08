@@ -55,6 +55,7 @@ import { commonMessages } from "./intl";
 import { NotFound } from "./NotFound";
 import { reviewSection } from "./reviews/urls";
 import { errorTracker } from "./services/errorTracking";
+import { statusManagerPath } from "./statusManager/urls";
 import { paletteOverrides, themeOverrides } from "./themeOverrides";
 import { warehouseSection } from "./warehouses/urls";
 
@@ -92,6 +93,9 @@ const ConfigurationSection = lazy(() => import("./configuration"));
 const WelcomePage = lazy(() => import("./welcomePage").then(m => ({ default: m.WelcomePage })));
 const RefundsSettingsRoute = lazy(() =>
   import("./refundsSettings/route").then(m => ({ default: m.RefundsSettingsRoute })),
+);
+const StatusHubPage = lazy(() =>
+  import("./statusManager/views/StatusHubPage").then(m => ({ default: m.StatusHubPage })),
 );
 
 if (GTM_ID) {
@@ -181,6 +185,7 @@ const Routes = () => {
               onError={e => {
                 console.error("FATAL ERROR BOUNDARY CAUGHT:", e);
                 (window as any).__LAST_ERROR__ = e;
+
                 const errorId = errorTracker.captureException(e);
 
                 dispatchAppState({
@@ -262,6 +267,11 @@ const Routes = () => {
                     permissions={[PermissionEnum.MANAGE_ORDERS]}
                     path="/orders"
                     component={OrdersSection}
+                  />
+                  <SectionRoute
+                    permissions={[PermissionEnum.MANAGE_ORDERS]}
+                    path={statusManagerPath}
+                    component={StatusHubPage}
                   />
                   <SectionRoute
                     permissions={[PermissionEnum.MANAGE_PRODUCTS]}

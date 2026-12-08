@@ -19091,6 +19091,93 @@ export function useStaffMemberDetailsLazyQuery(baseOptions?: ApolloReactHooks.La
 export type StaffMemberDetailsQueryHookResult = ReturnType<typeof useStaffMemberDetailsQuery>;
 export type StaffMemberDetailsLazyQueryHookResult = ReturnType<typeof useStaffMemberDetailsLazyQuery>;
 export type StaffMemberDetailsQueryResult = Apollo.QueryResult<Types.StaffMemberDetailsQuery, Types.StaffMemberDetailsQueryVariables>;
+export const StatusHubOrdersDocument = gql`
+    query StatusHubOrders($first: Int, $after: String, $last: Int, $before: String, $where: OrderWhereInput, $search: String) {
+  orders(
+    before: $before
+    after: $after
+    first: $first
+    last: $last
+    where: $where
+    search: $search
+  ) {
+    edges {
+      node {
+        id
+        created
+        number
+        paymentStatus
+        status
+        chargeStatus
+        userEmail
+        channel {
+          id
+          name
+        }
+        total {
+          gross {
+            amount
+            currency
+          }
+        }
+        billingAddress {
+          firstName
+          lastName
+          phone
+        }
+        privateMetadata {
+          key
+          value
+        }
+        fulfillments {
+          id
+          status
+          trackingNumber
+        }
+      }
+    }
+    pageInfo {
+      hasPreviousPage
+      hasNextPage
+      startCursor
+      endCursor
+    }
+  }
+}
+    `;
+
+/**
+ * __useStatusHubOrdersQuery__
+ *
+ * To run a query within a React component, call `useStatusHubOrdersQuery` and pass it any options that fit your needs.
+ * When your component renders, `useStatusHubOrdersQuery` returns an object from Apollo Client that contains loading, error, and data properties
+ * you can use to render your UI.
+ *
+ * @param baseOptions options that will be passed into the query, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options;
+ *
+ * @example
+ * const { data, loading, error } = useStatusHubOrdersQuery({
+ *   variables: {
+ *      first: // value for 'first'
+ *      after: // value for 'after'
+ *      last: // value for 'last'
+ *      before: // value for 'before'
+ *      where: // value for 'where'
+ *      search: // value for 'search'
+ *   },
+ * });
+ */
+export function useStatusHubOrdersQuery(baseOptions?: ApolloReactHooks.QueryHookOptions<Types.StatusHubOrdersQuery, Types.StatusHubOrdersQueryVariables>) {
+        const options = {...defaultOptions, ...baseOptions}
+        return ApolloReactHooks.useQuery<Types.StatusHubOrdersQuery, Types.StatusHubOrdersQueryVariables>(StatusHubOrdersDocument, options);
+      }
+export function useStatusHubOrdersLazyQuery(baseOptions?: ApolloReactHooks.LazyQueryHookOptions<Types.StatusHubOrdersQuery, Types.StatusHubOrdersQueryVariables>) {
+          const options = {...defaultOptions, ...baseOptions}
+          return ApolloReactHooks.useLazyQuery<Types.StatusHubOrdersQuery, Types.StatusHubOrdersQueryVariables>(StatusHubOrdersDocument, options);
+        }
+export type StatusHubOrdersQueryHookResult = ReturnType<typeof useStatusHubOrdersQuery>;
+export type StatusHubOrdersLazyQueryHookResult = ReturnType<typeof useStatusHubOrdersLazyQuery>;
+export type StatusHubOrdersQueryResult = Apollo.QueryResult<Types.StatusHubOrdersQuery, Types.StatusHubOrdersQueryVariables>;
 export const MenuCreateDocument = gql`
     mutation MenuCreate($input: MenuCreateInput!) {
   menuCreate(input: $input) {

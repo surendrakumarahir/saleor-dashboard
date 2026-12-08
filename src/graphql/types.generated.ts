@@ -13438,6 +13438,18 @@ export type StaffMemberDetailsQueryVariables = Exact<{
 
 export type StaffMemberDetailsQuery = { __typename: 'Query', user: { __typename: 'User', id: string, email: string, firstName: string, isActive: boolean, lastName: string, permissionGroups: Array<{ __typename: 'Group', id: string, name: string, userCanManage: boolean }> | null, userPermissions: Array<{ __typename: 'UserPermission', code: PermissionEnum, name: string }> | null, avatar: { __typename: 'Image', url: string } | null, metadata: Array<{ __typename: 'MetadataItem', key: string, value: string }> } | null };
 
+export type StatusHubOrdersQueryVariables = Exact<{
+  first?: InputMaybe<Scalars['Int']>;
+  after?: InputMaybe<Scalars['String']>;
+  last?: InputMaybe<Scalars['Int']>;
+  before?: InputMaybe<Scalars['String']>;
+  where?: InputMaybe<OrderWhereInput>;
+  search?: InputMaybe<Scalars['String']>;
+}>;
+
+
+export type StatusHubOrdersQuery = { __typename: 'Query', orders: { __typename: 'OrderCountableConnection', edges: Array<{ __typename: 'OrderCountableEdge', node: { __typename: 'Order', id: string, created: any, number: string, paymentStatus: PaymentChargeStatusEnum, status: OrderStatus, chargeStatus: OrderChargeStatusEnum, userEmail: string | null, channel: { __typename: 'Channel', id: string, name: string }, total: { __typename: 'TaxedMoney', gross: { __typename: 'Money', amount: number, currency: string } }, billingAddress: { __typename: 'Address', firstName: string, lastName: string, phone: string | null } | null, privateMetadata: Array<{ __typename: 'MetadataItem', key: string, value: string }>, fulfillments: Array<{ __typename: 'Fulfillment', id: string, status: FulfillmentStatus, trackingNumber: string }> } }>, pageInfo: { __typename: 'PageInfo', hasPreviousPage: boolean, hasNextPage: boolean, startCursor: string | null, endCursor: string | null } } | null };
+
 export type MenuCreateMutationVariables = Exact<{
   input: MenuCreateInput;
 }>;
