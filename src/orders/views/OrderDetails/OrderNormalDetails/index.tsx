@@ -1,11 +1,22 @@
 // @ts-strict-ignore
-import { type FetchResult } from "@apollo/client";
+import { type FetchResult, useApolloClient, useMutation, useQuery } from "@apollo/client";
 import { WindowTitle } from "@dashboard/components/WindowTitle";
+import {
+  DAAKLY_CANCEL_SHIPMENT_MUTATION,
+  DAAKLY_DOWNLOAD_LABEL_MUTATION,
+} from "@dashboard/daakly/queries";
+import { SHIPPING_PROVIDER_SETTINGS_QUERY } from "@dashboard/ekart/providerSettings";
+import {
+  EKART_CANCEL_SHIPMENT_MUTATION,
+  EKART_DOWNLOAD_LABEL_MUTATION,
+} from "@dashboard/ekart/queries";
+import { openBase64Pdf } from "@dashboard/ekart/utils";
 import {
   type CreateManualTransactionCaptureMutation,
   type CreateManualTransactionCaptureMutationVariables,
   type FulfillmentFragment,
   FulfillmentStatus,
+  OrderDetailsWithMetadataDocument,
   type OrderDetailsWithMetadataQueryResult,
   type OrderFulfillmentApproveMutation,
   type OrderFulfillmentApproveMutationVariables,
@@ -20,6 +31,7 @@ import {
   useWarehouseListQuery,
 } from "@dashboard/graphql";
 import useNavigator from "@dashboard/hooks/useNavigator";
+import { useNotifier } from "@dashboard/hooks/useNotifier";
 import {
   extractMutationErrors,
   getById,
@@ -52,7 +64,11 @@ import { useIntl } from "react-intl";
 
 import { customerUrl } from "../../../../customers/urls";
 import { productUrl } from "../../../../products/urls";
+import { DaaklyCancelDialog } from "../../../components/DaaklyShipmentModal/DaaklyCancelDialog";
+import { DaaklyShipmentModal } from "../../../components/DaaklyShipmentModal/DaaklyShipmentModal";
 import { EasyToPickInvoiceModal } from "../../../components/EasyToPickInvoice/EasyToPickInvoiceModal";
+import { EkartCancelDialog } from "../../../components/EkartShipmentModal/EkartCancelDialog";
+import { EkartShipmentModal } from "../../../components/EkartShipmentModal/EkartShipmentModal";
 import OrderAddressFields from "../../../components/OrderAddressFields/OrderAddressFields";
 import OrderCancelDialog from "../../../components/OrderCancelDialog";
 import { OrderCaptureDialog } from "../../../components/OrderCaptureDialog/OrderCaptureDialog";
@@ -163,12 +179,207 @@ export const OrderNormalDetails = ({
       input: data,
     });
   const intl = useIntl();
+  const notify = useNotifier();
+  const apolloClient = useApolloClient();
   const [invoiceModalState, setInvoiceModalState] = useState<{
     open: boolean;
     invoiceId?: string;
   }>({
     open: false,
   });
+  const [ekartModalState, setEkartModalState] = useState<{
+    open: boolean;
+    fulfillmentId?: string;
+  }>({
+    open: false,
+  });
+  const [ekartCancelState, setEkartCancelState] = useState<{
+    open: boolean;
+    fulfillmentId?: string;
+    trackingId?: string;
+    error?: string;
+  }>({
+    open: false,
+  });
+  const [ekartLabelLoadingTrackingId, setEkartLabelLoadingTrackingId] = useState<string | null>(
+    null,
+  );
+  const [daaklyModalState, setDaaklyModalState] = useState<{
+    open: boolean;
+    fulfillmentId?: string;
+  }>({
+    open: false,
+  });
+  const [daaklyCancelState, setDaaklyCancelState] = useState<{
+    open: boolean;
+    fulfillmentId?: string;
+    consignment?: string;
+    labelDownloaded?: boolean;
+    error?: string;
+  }>({
+    open: false,
+  });
+  const [daaklyLabelLoadingFulfillmentId, setDaaklyLabelLoadingFulfillmentId] = useState<
+    string | null
+  >(null);
+
+  const [downloadEkartLabel] = useMutation(EKART_DOWNLOAD_LABEL_MUTATION);
+  const [cancelEkartShipment, { loading: cancelingEkart }] = useMutation(
+    EKART_CANCEL_SHIPMENT_MUTATION,
+  );
+  const [downloadDaaklyLabel] = useMutation(DAAKLY_DOWNLOAD_LABEL_MUTATION);
+  const [cancelDaaklyShipment, { loading: cancelingDaakly }] = useMutation(
+    DAAKLY_CANCEL_SHIPMENT_MUTATION,
+  );
+  const { data: providerSettingsData } = useQuery(SHIPPING_PROVIDER_SETTINGS_QUERY, {
+    fetchPolicy: "cache-and-network",
+  });
+  const ekartEnabled = providerSettingsData?.shippingProviderSettings?.ekartEnabled ?? true;
+  const daaklyEnabled = providerSettingsData?.shippingProviderSettings?.daaklyEnabled ?? true;
+
+  const refetchOrder = async () => {
+    await apolloClient.refetchQueries({
+      include: [OrderDetailsWithMetadataDocument],
+    });
+  };
+
+  const handlePrintEkartLabel = async (trackingId: string) => {
+    setEkartLabelLoadingTrackingId(trackingId);
+
+    try {
+      const { data: labelRes } = await downloadEkartLabel({
+        variables: { trackingId },
+      });
+      const res = labelRes?.ekartDownloadLabel;
+
+      if (res?.errors?.length) {
+        notify({
+          status: "error",
+          text: res.errors.map((e: any) => e.message).join(" "),
+        });
+
+        return;
+      }
+
+      if (res?.label?.pdfBase64) {
+        openBase64Pdf(res.label.pdfBase64, res.label.filename);
+      }
+    } catch (err: any) {
+      notify({
+        status: "error",
+        text: err?.message || "Failed to load Ekart label.",
+      });
+    } finally {
+      setEkartLabelLoadingTrackingId(null);
+    }
+  };
+
+  const handleConfirmCancelEkart = async (cancelSaleorFulfillment: boolean) => {
+    if (!ekartCancelState.fulfillmentId) {
+      return;
+    }
+
+    try {
+      const { data: cancelRes } = await cancelEkartShipment({
+        variables: {
+          fulfillmentId: ekartCancelState.fulfillmentId,
+          cancelFulfillment: cancelSaleorFulfillment,
+        },
+      });
+      const res = cancelRes?.ekartCancelShipment;
+
+      if (res?.errors?.length) {
+        setEkartCancelState(prev => ({
+          ...prev,
+          error: res.errors.map((e: any) => e.message).join(" "),
+        }));
+
+        return;
+      }
+
+      notify({
+        status: "success",
+        text: `Ekart parcel ${res?.trackingId || ""} cancelled.`,
+      });
+      setEkartCancelState({ open: false });
+      await refetchOrder();
+    } catch (err: any) {
+      setEkartCancelState(prev => ({
+        ...prev,
+        error: err?.message || "Failed to cancel Ekart parcel.",
+      }));
+    }
+  };
+
+  const handlePrintDaaklyLabel = async (fulfillmentId: string) => {
+    setDaaklyLabelLoadingFulfillmentId(fulfillmentId);
+
+    try {
+      const { data: labelRes } = await downloadDaaklyLabel({
+        variables: { fulfillmentId },
+      });
+      const res = labelRes?.daaklyDownloadLabel;
+
+      if (res?.errors?.length) {
+        notify({
+          status: "error",
+          text: res.errors.map((e: any) => e.message).join(" "),
+        });
+
+        return;
+      }
+
+      if (res?.label?.pdfBase64) {
+        openBase64Pdf(res.label.pdfBase64, res.label.filename);
+        await refetchOrder();
+      }
+    } catch (err: any) {
+      notify({
+        status: "error",
+        text: err?.message || "Failed to load Daakly label.",
+      });
+    } finally {
+      setDaaklyLabelLoadingFulfillmentId(null);
+    }
+  };
+
+  const handleConfirmCancelDaakly = async (reason: string, cancelSaleorFulfillment: boolean) => {
+    if (!daaklyCancelState.fulfillmentId) {
+      return;
+    }
+
+    try {
+      const { data: cancelRes } = await cancelDaaklyShipment({
+        variables: {
+          fulfillmentId: daaklyCancelState.fulfillmentId,
+          reason,
+          cancelFulfillment: cancelSaleorFulfillment,
+        },
+      });
+      const res = cancelRes?.daaklyCancelShipment;
+
+      if (res?.errors?.length) {
+        setDaaklyCancelState(prev => ({
+          ...prev,
+          error: res.errors.map((e: any) => e.message).join(" "),
+        }));
+
+        return;
+      }
+
+      notify({
+        status: "success",
+        text: `Daakly parcel cancelled (refund: ${res?.refundStatus || "updated"}).`,
+      });
+      setDaaklyCancelState({ open: false });
+      await refetchOrder();
+    } catch (err: any) {
+      setDaaklyCancelState(prev => ({
+        ...prev,
+        error: err?.message || "Failed to cancel Daakly parcel.",
+      }));
+    }
+  };
   const [transactionReference, setTransactionReference] = useState("");
   const [currentApproval, setCurrentApproval] = useState<ApprovalState | null>(null);
   const [stockExceeded, setStockExceeded] = useState(false);
@@ -311,6 +522,45 @@ export const OrderNormalDetails = ({
             open: true,
           })
         }
+        onCreateEkartParcel={
+          ekartEnabled
+            ? fulfillmentId =>
+                setEkartModalState({
+                  open: true,
+                  fulfillmentId,
+                })
+            : undefined
+        }
+        onPrintEkartLabel={handlePrintEkartLabel}
+        onCancelEkartParcel={(fulfillmentId, trackingId) =>
+          setEkartCancelState({
+            open: true,
+            fulfillmentId,
+            trackingId,
+            error: undefined,
+          })
+        }
+        ekartLabelLoadingTrackingId={ekartLabelLoadingTrackingId}
+        onCreateDaaklyParcel={
+          daaklyEnabled
+            ? fulfillmentId =>
+                setDaaklyModalState({
+                  open: true,
+                  fulfillmentId,
+                })
+            : undefined
+        }
+        onPrintDaaklyLabel={handlePrintDaaklyLabel}
+        onCancelDaaklyParcel={(fulfillmentId, consignment, labelDownloaded) =>
+          setDaaklyCancelState({
+            open: true,
+            fulfillmentId,
+            consignment,
+            labelDownloaded,
+            error: undefined,
+          })
+        }
+        daaklyLabelLoadingFulfillmentId={daaklyLabelLoadingFulfillmentId}
         onInvoiceSend={id => openModal("invoice-send", { id })}
         onRefundAdd={() => openModal("add-refund")}
         onSubmit={handleSubmit}
@@ -545,6 +795,37 @@ export const OrderNormalDetails = ({
         onClose={() => setInvoiceModalState({ open: false })}
         order={order}
         selectedInvoiceId={invoiceModalState.invoiceId}
+      />
+      <EkartShipmentModal
+        open={ekartModalState.open}
+        onClose={() => setEkartModalState({ open: false })}
+        order={order}
+        fulfillmentId={ekartModalState.fulfillmentId}
+        onSuccess={refetchOrder}
+      />
+      <EkartCancelDialog
+        open={ekartCancelState.open}
+        trackingId={ekartCancelState.trackingId || ""}
+        loading={cancelingEkart}
+        error={ekartCancelState.error}
+        onClose={() => setEkartCancelState({ open: false })}
+        onConfirm={handleConfirmCancelEkart}
+      />
+      <DaaklyShipmentModal
+        open={daaklyModalState.open}
+        onClose={() => setDaaklyModalState({ open: false })}
+        order={order}
+        fulfillmentId={daaklyModalState.fulfillmentId}
+        onSuccess={refetchOrder}
+      />
+      <DaaklyCancelDialog
+        open={daaklyCancelState.open}
+        consignment={daaklyCancelState.consignment || ""}
+        labelDownloaded={Boolean(daaklyCancelState.labelDownloaded)}
+        loading={cancelingDaakly}
+        error={daaklyCancelState.error}
+        onClose={() => setDaaklyCancelState({ open: false })}
+        onConfirm={handleConfirmCancelDaakly}
       />
     </>
   );
