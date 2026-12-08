@@ -1,4 +1,5 @@
 import { TopNav } from "@dashboard/components/AppLayout/TopNav";
+import { CardSpacer } from "@dashboard/components/CardSpacer";
 import { type ConfirmButtonTransitionState } from "@dashboard/components/ConfirmButton";
 import { DetailPageLayout } from "@dashboard/components/Layouts";
 import { Savebar } from "@dashboard/components/Savebar";
@@ -11,6 +12,7 @@ import { useIntl } from "react-intl";
 
 import OrderFulfillmentSettings from "../OrderFulfillmentSettings";
 import OrderSettings from "../OrderSettings/OrderSettings";
+import { ShippingProviderSettingsCard } from "../ShippingProviderSettingsCard/ShippingProviderSettingsCard";
 import OrderSettingsForm from "./form";
 import { type OrderSettingsFormData } from "./types";
 
@@ -53,6 +55,8 @@ const OrderSettingsPage = ({
             <Box margin="auto" height="100vh">
               <OrderSettings data={data} disabled={disabled} onChange={change} />
               <OrderFulfillmentSettings data={data} disabled={disabled} onChange={change} />
+              <CardSpacer />
+              <ShippingProviderSettingsCard />
             </Box>
           </DetailPageLayout.Content>
           <Savebar>
