@@ -25,7 +25,6 @@ import {
 } from "@dashboard/extensions/urls";
 import { giftCardListUrl } from "@dashboard/giftCards/urls";
 import { PermissionEnum } from "@dashboard/graphql";
-import { reviewListUrl } from "@dashboard/reviews/urls";
 import { ConfigurationIcon } from "@dashboard/icons/Configuration";
 import { CustomersIcon } from "@dashboard/icons/Customers";
 import { DiscountsIcon } from "@dashboard/icons/Discounts";
@@ -41,13 +40,15 @@ import { pageListPath } from "@dashboard/modeling/urls";
 import { pageTypeListUrl } from "@dashboard/modelTypes/urls";
 import { orderDraftListUrl, orderListUrl } from "@dashboard/orders/urls";
 import { productListUrl } from "@dashboard/products/urls";
+import { reviewListUrl } from "@dashboard/reviews/urls";
 import { Ripple } from "@dashboard/ripples/components/Ripple";
 import { SearchShortcut } from "@dashboard/search/SearchShortcut";
+import { statusManagerUrl } from "@dashboard/statusManager/urls";
 import { menuListUrl } from "@dashboard/structures/urls";
 import { languageListUrl } from "@dashboard/translations/urls";
 import { Box } from "@saleor/macaw-ui-next";
 import isEmpty from "lodash/isEmpty";
-import { Search } from "lucide-react";
+import { Activity, Search } from "lucide-react";
 import { useIntl } from "react-intl";
 
 import { type SidebarMenuItem } from "../types";
@@ -200,6 +201,99 @@ export function useMenuStructure() {
       permissions: [PermissionEnum.MANAGE_ORDERS],
       id: "orders",
       url: orderListUrl(),
+      type: "itemGroup",
+    },
+    {
+      children: [
+        {
+          label: intl.formatMessage({
+            defaultMessage: "Overview",
+            id: '9uOFF3',
+          }),
+          permissions: [PermissionEnum.MANAGE_ORDERS],
+          id: "status-manager-overview",
+          url: statusManagerUrl("overview"),
+          type: "item",
+        },
+        {
+          label: intl.formatMessage({
+            defaultMessage: "Order Workflow",
+            id: 'Fw1w+0',
+          }),
+          permissions: [PermissionEnum.MANAGE_ORDERS],
+          id: "status-manager-workflow",
+          url: statusManagerUrl("workflow"),
+          type: "item",
+        },
+        {
+          label: intl.formatMessage({
+            defaultMessage: "Revenue & Collection",
+            id: 'A6om03',
+          }),
+          permissions: [PermissionEnum.MANAGE_ORDERS],
+          id: "status-manager-revenue",
+          url: statusManagerUrl("revenue"),
+          type: "item",
+        },
+        {
+          label: intl.formatMessage({
+            defaultMessage: "Payment Check",
+            id: 't8M74p',
+          }),
+          permissions: [PermissionEnum.MANAGE_ORDERS],
+          id: "status-manager-payments",
+          url: statusManagerUrl("payments"),
+          type: "item",
+        },
+        {
+          label: intl.formatMessage({
+            defaultMessage: "COD Control Pro",
+            id: '7OcXnw',
+          }),
+          permissions: [PermissionEnum.MANAGE_ORDERS],
+          id: "status-manager-cod",
+          url: statusManagerUrl("cod"),
+          type: "item",
+        },
+        {
+          label: intl.formatMessage({
+            defaultMessage: "Delivery Tracking",
+            id: 'ZABbSB',
+          }),
+          permissions: [PermissionEnum.MANAGE_ORDERS],
+          id: "status-manager-delivery",
+          url: statusManagerUrl("delivery"),
+          type: "item",
+        },
+        {
+          label: intl.formatMessage({
+            defaultMessage: "Order Team Tasks",
+            id: 'JemPUI',
+          }),
+          permissions: [PermissionEnum.MANAGE_ORDERS],
+          id: "status-manager-tasks",
+          url: statusManagerUrl("tasks"),
+          type: "item",
+        },
+        {
+          label: intl.formatMessage({
+            defaultMessage: "My Dev & Personal Todo",
+            id: 'EV+IvI',
+          }),
+          permissions: [PermissionEnum.MANAGE_ORDERS],
+          id: "status-manager-personal-todo",
+          url: statusManagerUrl("personalTodo"),
+          type: "item",
+        },
+      ],
+      icon: renderIcon(<Activity size={iconSize.small} />),
+      label: intl.formatMessage({
+        defaultMessage: "Status Hub",
+        id: "WSGd2q",
+      }),
+      permissions: [PermissionEnum.MANAGE_ORDERS],
+      id: "status-manager",
+      url: statusManagerUrl("overview"),
       type: "itemGroup",
     },
     {

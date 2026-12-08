@@ -6,8 +6,17 @@ export const GET_BLOG_POSTS = gql`
     $sortBy: BlogPostSortingInput
     $first: Int
     $after: String
+    $last: Int
+    $before: String
   ) {
-    blogPosts(filter: $filter, sortBy: $sortBy, first: $first, after: $after) {
+    blogPosts(
+      filter: $filter
+      sortBy: $sortBy
+      first: $first
+      after: $after
+      last: $last
+      before: $before
+    ) {
       edges {
         node {
           id
