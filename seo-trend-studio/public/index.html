@@ -1,0 +1,1319 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SEO &amp; Trend Studio — EasyToPick.in</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <!-- Top Navigation Bar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand-badge">ETP</div>
+        <div>
+          <h1 class="brand-title">SEO &amp; Trend Studio</h1>
+          <p class="brand-subtitle">easytopick.in • India Bookstore SEO (geo=IN)</p>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <span id="statusSaleor" class="pill pill-neutral">Saleor: Checking...</span>
+        <span id="statusAi" class="pill pill-neutral">AI: Checking...</span>
+        <span id="statusTrends" class="pill pill-neutral">Trends: Checking...</span>
+        <button id="btnThemeToggle" class="btn btn-secondary btn-sm" type="button" title="Toggle Dark/Light Theme">
+          🌓 Theme
+        </button>
+        <button id="btnOpenAuth" class="btn btn-secondary btn-sm">Connect Saleor</button>
+      </div>
+    </header>
+
+    <div class="app-shell">
+      <aside class="sidebar" aria-label="SEO Studio Navigation">
+        <div class="sidebar-group-label">Dashboard</div>
+        <button class="nav-item active" data-view="viewOverview" type="button">📊 Overview Dashboard</button>
+        <button class="nav-item" id="tabPdpStudio" data-view="viewPdpStudio" type="button">📚 Product SEO</button>
+        <button class="nav-item" data-view="viewRankings" type="button">📈 Keyword Intelligence</button>
+        <button class="nav-item" data-view="viewTrendRadar" type="button">🇮🇳 India Trend Radar</button>
+
+        <div class="sidebar-group-label">Content &amp; Growth</div>
+        <button class="nav-item" data-view="viewCompetitors" type="button">🔍 Competitor Analysis</button>
+        <button class="nav-item" id="tabBlogStudio" data-view="viewBlogStudio" type="button">✍️ AI Blog Studio</button>
+        <button class="nav-item" id="tabCategoryStudio" data-view="viewCategoryStudio" type="button">🏷️ Category &amp; Exam SEO</button>
+
+        <div class="sidebar-group-label">Technical &amp; Linking</div>
+        <button class="nav-item" data-view="viewCrawler" type="button">🕷️ Technical SEO Audit</button>
+        <button class="nav-item" id="tabToolsStudio" data-view="viewToolsStudio" type="button">🔗 Internal Linking</button>
+        <button class="nav-item" id="navImageSeo" data-view="viewToolsStudio" type="button">🖼️ Image SEO</button>
+
+        <div class="sidebar-group-label">Search &amp; Revenue</div>
+        <button class="nav-item" id="tabGscStudio" data-view="viewGscStudio" type="button">🔎 Search Console</button>
+        <button class="nav-item" data-view="viewAnalytics" type="button">💰 Analytics &amp; Revenue</button>
+
+        <div class="sidebar-group-label">Scale &amp; Governance</div>
+        <button class="nav-item" id="tabBulkStudio" data-view="viewBulkStudio" type="button">⚡ Bulk AI Optimizer</button>
+        <button class="nav-item" data-view="viewAutomation" type="button">⚙️ Automation Center</button>
+        <button class="nav-item" data-view="viewApprovals" type="button">✅ History &amp; Approvals</button>
+        <button class="nav-item" data-view="viewSettings" type="button">🔧 Settings &amp; Backups</button>
+      </aside>
+
+      <div class="main-workspace">
+        <!-- OVERVIEW DASHBOARD + AI AGENT VIEW -->
+        <section id="viewOverview" class="gsc-studio-wrap" style="overflow-y: auto">
+          <div class="gsc-stats-grid">
+            <div class="card gsc-stat-card">
+              <span class="muted-text">Catalog Products Loaded</span>
+              <strong id="ovTotalProducts">0</strong>
+            </div>
+            <div class="card gsc-stat-card">
+              <span class="muted-text">Average PDP SEO Score</span>
+              <strong id="ovAvgScore">0/100</strong>
+            </div>
+            <div class="card gsc-stat-card">
+              <span class="muted-text">Missing Title / Meta</span>
+              <strong id="ovMissingMeta">0</strong>
+            </div>
+            <div class="card gsc-stat-card">
+              <span class="muted-text">Target Market</span>
+              <strong>India (₹)</strong>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>AI SEO Growth Agent (Daily Action Plan)</h2>
+                <p class="panel-caption">Analyzes real Saleor catalog, GSC &amp; crawler data (human approval required)</p>
+              </div>
+              <button id="btnRunAgent" class="btn btn-primary btn-sm" type="button">🤖 Run Daily SEO Agent</button>
+            </div>
+            <div class="panel-scroll" id="agentReportBox">
+              <span class="muted-text">Click "Run Daily SEO Agent" to get prioritized SEO actions for EasyToPick.in.</span>
+            </div>
+          </div>
+        </section>
+
+    <!-- Main 3-Column Workspace (PDP SEO Optimizer) -->
+    <main id="viewPdpStudio" class="studio-grid hidden">
+      <!-- LEFT COLUMN: Product & Keyword Input Panel -->
+      <section class="panel panel-left">
+        <div class="panel-header">
+          <h2>1. Book / Product Selector</h2>
+        </div>
+
+        <!-- Custom Keyword / New Book Input -->
+        <div class="custom-keyword-box">
+          <label for="customKeywordInput" class="field-label">
+            Custom Book / Exam Keyword
+          </label>
+          <div class="input-row">
+            <input
+              id="customKeywordInput"
+              type="text"
+              placeholder="e.g. Laxmikanth Polity, Atomic Habits..."
+              autocomplete="off"
+            />
+            <button id="btnExploreCustom" class="btn btn-primary btn-sm">Explore</button>
+          </div>
+        </div>
+
+        <!-- Saleor Product Search & Audit Filters -->
+        <div class="product-controls">
+          <div class="input-row">
+            <input
+              id="productSearchInput"
+              type="search"
+              placeholder="Search Saleor products..."
+              autocomplete="off"
+            />
+            <button id="btnRefreshProducts" class="btn btn-secondary btn-sm" title="Reload products">
+              ↻
+            </button>
+          </div>
+
+          <div class="filter-pills" id="auditFilterPills">
+            <button class="filter-pill active" data-filter="all">All</button>
+            <button class="filter-pill" data-filter="missing-title">Missing Title</button>
+            <button class="filter-pill" data-filter="missing-meta">Missing Meta</button>
+            <button class="filter-pill" data-filter="missing-faqs">Missing FAQs</button>
+            <button class="filter-pill" data-filter="outdated">Outdated</button>
+          </div>
+        </div>
+
+        <!-- Product List -->
+        <div id="productList" class="product-list">
+          <div class="empty-state">
+            Connect to Saleor or enter a custom book keyword above to start.
+          </div>
+        </div>
+      </section>
+
+      <!-- CENTER COLUMN: Keyword & Google Trends Explorer -->
+      <section class="panel panel-center">
+        <div class="panel-header">
+          <div>
+            <h2>2. India Trends &amp; Keyword Explorer</h2>
+            <p class="panel-caption" id="activeContextLabel">
+              Select a book or enter a keyword to fetch live India search data
+            </p>
+          </div>
+          <div class="header-actions">
+            <a
+              id="btnGoogleTrendsLink"
+              class="btn btn-secondary btn-sm"
+              href="https://trends.google.com/trends/explore?geo=IN"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Google Trends ↗
+            </a>
+          </div>
+        </div>
+
+        <div class="panel-scroll">
+          <!-- Book Metadata Quick Context (Editable) -->
+          <div class="card context-card">
+            <div class="card-header">
+              <h3>Book Details</h3>
+              <button id="btnEnrichBook" class="btn btn-ghost btn-xs" type="button">
+                📚 Auto-Fill via Google Books (Free)
+              </button>
+            </div>
+            <div class="context-grid">
+              <div>
+                <label class="field-label" for="ctxBookTitle">Book / Target Title</label>
+                <input id="ctxBookTitle" type="text" placeholder="Book title..." />
+              </div>
+              <div>
+                <label class="field-label" for="ctxAuthor">Author / Publisher</label>
+                <input id="ctxAuthor" type="text" placeholder="e.g. M. Laxmikanth" />
+              </div>
+              <div>
+                <label class="field-label" for="ctxEdition">Edition / Format</label>
+                <input id="ctxEdition" type="text" placeholder="e.g. 7th Edition Paperback" />
+              </div>
+              <div>
+                <label class="field-label" for="ctxPrice">Price (₹)</label>
+                <input id="ctxPrice" type="text" placeholder="e.g. 649" />
+              </div>
+              <div>
+                <label class="field-label" for="ctxIsbn">ISBN-10 / ISBN-13</label>
+                <div class="input-row">
+                  <input id="ctxIsbn" type="text" placeholder="e.g. 9781847941831" />
+                  <button id="btnVerifyIsbn" class="btn btn-secondary btn-sm" type="button">
+                    Verify ISBN
+                  </button>
+                </div>
+              </div>
+              <div>
+                <label class="field-label" for="ctxPublisher">Publisher &amp; Pages</label>
+                <input id="ctxPublisher" type="text" placeholder="e.g. Penguin • 320 pages" />
+              </div>
+            </div>
+            <div id="isbnVerifyStatus" class="muted-text" style="margin-top: 8px"></div>
+          </div>
+
+          <!-- Selected Keywords Tray -->
+          <div class="card">
+            <div class="card-header">
+              <h3>Selected Target Keywords (<span id="selectedCount">0</span>)</h3>
+              <div class="card-actions">
+                <button id="btnCopySelectedKw" class="btn btn-ghost btn-xs">Copy</button>
+                <button id="btnClearSelectedKw" class="btn btn-ghost btn-xs">Clear</button>
+              </div>
+            </div>
+            <div id="selectedKeywordsTray" class="chip-container empty-chips">
+              Click any suggestion chip below to select keywords for AI generation.
+            </div>
+          </div>
+
+          <!-- Google Autocomplete (India gl=in) -->
+          <div class="card">
+            <div class="card-header">
+              <h3>Google Autocomplete Suggestions (India gl=in)</h3>
+              <div class="card-actions">
+                <button id="btnSelectTopKw" class="btn btn-ghost btn-xs">Select Top 6</button>
+              </div>
+            </div>
+            <div class="filter-pills small" id="kwCategoryPills">
+              <button class="filter-pill active" data-kwcat="all">All</button>
+              <button class="filter-pill" data-kwcat="buyer">Buyer / Price</button>
+              <button class="filter-pill" data-kwcat="edition">Edition</button>
+              <button class="filter-pill" data-kwcat="hindi">Hindi Medium</button>
+              <button class="filter-pill" data-kwcat="comparison">Comparison</button>
+              <button class="filter-pill" data-kwcat="exam">Exam</button>
+            </div>
+            <div id="autocompleteContainer" class="chip-container">
+              <span class="muted-text">No suggestions loaded yet.</span>
+            </div>
+          </div>
+
+          <!-- Google Trends (geo=IN) -->
+          <div class="card">
+            <div class="card-header">
+              <h3>Google Trends Rising &amp; Top Queries (geo=IN)</h3>
+              <span id="trendsSourceBadge" class="pill pill-neutral">—</span>
+            </div>
+            <div id="trendsContainer" class="trends-body">
+              <span class="muted-text">Explore a keyword to load Google Trends data.</span>
+            </div>
+          </div>
+
+          <!-- AI Keyword Clusters (Gemini) -->
+          <div class="card">
+            <div class="card-header">
+              <h3>AI Keyword Clusters (India • Gemini)</h3>
+              <button id="btnGenerateAiKeywords" class="btn btn-primary btn-xs" type="button">
+                🤖 Get AI Keywords
+              </button>
+            </div>
+            <div id="aiKeywordsContainer" class="trends-body">
+              <span class="muted-text">
+                Click "Get AI Keywords" for Buyer, Hindi/Hinglish &amp; Exam keyword clusters.
+              </span>
+            </div>
+          </div>
+
+          <!-- Competitor SERP & Price Benchmark (India) -->
+          <div class="card">
+            <div class="card-header">
+              <h3>Competitor SERP &amp; Price Benchmark (India)</h3>
+              <button id="btnAnalyzeCompetitors" class="btn btn-secondary btn-xs" type="button">
+                🔍 Analyze Top SERP
+              </button>
+            </div>
+            <div id="competitorContainer" class="trends-body">
+              <span class="muted-text">
+                Click "Analyze Top SERP" to inspect Amazon/Flipkart/Bookswagon titles &amp; prices before generating SEO.
+              </span>
+            </div>
+          </div>
+
+          <!-- Storefront Search Insights -->
+          <div class="card">
+            <div class="card-header">
+              <h3>Storefront Search Insights (easytopick.in)</h3>
+              <button id="btnLoadStorefrontSearches" class="btn btn-ghost btn-xs">Refresh</button>
+            </div>
+            <div id="storefrontSearchesContainer" class="trends-body">
+              <span class="muted-text">Click Refresh to check storefront search analytics.</span>
+            </div>
+          </div>
+
+          <!-- Free Live India Trends RSS -->
+          <div class="card">
+            <div class="card-header">
+              <h3>Live India Trends Pulse (Free RSS • geo=IN)</h3>
+              <button id="btnLoadDailyTrends" class="btn btn-ghost btn-xs">Load Live</button>
+            </div>
+            <div id="dailyTrendsContainer" class="chip-container">
+              <span class="muted-text">Click Load Live to see today's trending searches in India.</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT COLUMN: SEO Audit, AI Generator & 1-Click Publish -->
+      <section class="panel panel-right">
+        <div class="panel-header">
+          <h2>3. SEO Studio &amp; PDP Publisher</h2>
+          <div class="header-actions">
+            <button id="btnOpenPromptBridge" class="btn btn-secondary btn-sm" title="Use Antigravity IDE">
+              Antigravity JSON
+            </button>
+            <button id="btnGenerateAI" class="btn btn-primary btn-sm">
+              ✨ Generate SEO &amp; Blogs
+            </button>
+          </div>
+        </div>
+
+        <div class="panel-scroll">
+          <!-- Google Index Status Card -->
+          <div class="card" id="googleIndexCard">
+            <div class="card-header">
+              <h3>Google Index Status (easytopick.in)</h3>
+              <span id="googleIndexBadge" class="pill pill-neutral">Select a product</span>
+            </div>
+            <div id="googleIndexDetails" class="muted-text">
+              Click any product on the left to check whether it is indexed on Google.
+            </div>
+            <div class="header-actions" style="margin-top: 8px">
+              <button id="btnRecheckIndex" class="btn btn-secondary btn-xs" type="button" disabled>
+                ↻ Re-check
+              </button>
+              <a
+                id="btnGoogleSiteSearch"
+                class="btn btn-ghost btn-xs"
+                href="https://www.google.com/search?q=site:easytopick.in"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Check site: on Google ↗
+              </a>
+              <button id="btnPingIndexNow" class="btn btn-ghost btn-xs" type="button" disabled>
+                ⚡ Ping IndexNow
+              </button>
+            </div>
+          </div>
+
+          <!-- SEO Health Score Card -->
+          <div class="card score-card">
+            <div class="score-top">
+              <div class="score-circle" id="seoScoreCircle">
+                <span id="seoScoreValue">0</span>
+                <small>/100</small>
+              </div>
+              <div class="score-meta">
+                <h3>PDP SEO Health Score</h3>
+                <p id="seoScoreSummary" class="muted-text">
+                  Select a product or generate SEO drafts to evaluate.
+                </p>
+              </div>
+            </div>
+            <ul id="seoChecklist" class="seo-checklist"></ul>
+          </div>
+
+          <!-- Live Google Search Snippet Preview -->
+          <div class="card serp-card">
+            <div class="card-header">
+              <h3>Live Google Search Snippet Preview</h3>
+            </div>
+            <div class="serp-preview">
+              <div class="serp-url" id="serpUrl">https://easytopick.in/products/...</div>
+              <div class="serp-title" id="serpTitle">Book Title | Buy Online - EasyToPick</div>
+              <div class="serp-desc" id="serpDesc">
+                Meta description preview will appear here as you type...
+              </div>
+            </div>
+          </div>
+
+          <!-- Editable SEO Fields -->
+          <div class="card">
+            <div class="field-group">
+              <div class="field-label-row">
+                <label class="field-label" for="editSeoTitle">SEO Title (Ideal: 50–60 chars)</label>
+                <span id="seoTitleCounter" class="char-counter">0 chars</span>
+              </div>
+              <input id="editSeoTitle" type="text" placeholder="Optimized SEO Title..." />
+            </div>
+
+            <div class="field-group">
+              <div class="field-label-row">
+                <label class="field-label" for="editSeoDesc">
+                  Meta Description (Ideal: 140–160 chars)
+                </label>
+                <span id="seoDescCounter" class="char-counter">0 chars</span>
+              </div>
+              <textarea
+                id="editSeoDesc"
+                rows="3"
+                placeholder="Compelling meta description with price, edition & India delivery..."
+              ></textarea>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="editExamTags">
+                Exam / Search Tags (comma-separated)
+              </label>
+              <input
+                id="editExamTags"
+                type="text"
+                placeholder="UPSC, RAS, Hindi Medium, Latest Edition..."
+              />
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="editHighlights">
+                Product Highlights / Description
+              </label>
+              <textarea
+                id="editHighlights"
+                rows="5"
+                placeholder="Rich book description & bullet points..."
+              ></textarea>
+            </div>
+          </div>
+
+          <!-- Editable Product FAQs (JSON-LD FAQPage) -->
+          <div class="card">
+            <div class="card-header">
+              <h3>Product FAQs (JSON-LD FAQPage)</h3>
+              <div class="card-actions">
+                <button id="btnValidateSchema" class="btn btn-ghost btn-xs">Validate</button>
+                <button id="btnCopyBookSchema" class="btn btn-ghost btn-xs">Copy Full JSON-LD</button>
+                <button id="btnCopyFaqSchema" class="btn btn-ghost btn-xs">Copy FAQ JSON-LD</button>
+                <a
+                  class="btn btn-ghost btn-xs"
+                  href="https://search.google.com/test/rich-results"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Rich Test ↗
+                </a>
+                <button id="btnAddFaq" class="btn btn-ghost btn-xs">+ Add FAQ</button>
+              </div>
+            </div>
+            <div id="faqListContainer" class="faq-list">
+              <span class="muted-text">No FAQs yet. Generate with AI or click + Add FAQ.</span>
+            </div>
+          </div>
+
+          <!-- Blog Ideas & Full Outlines -->
+          <div class="card">
+            <div class="card-header">
+              <h3>Blog Ideas &amp; Outlines</h3>
+            </div>
+            <div id="blogIdeasContainer" class="blog-list">
+              <span class="muted-text">Click "Generate SEO &amp; Blogs" to get high-traffic blog outlines.</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sticky Publish Footer -->
+        <div class="panel-footer">
+          <a
+            id="btnPreviewStorefront"
+            class="btn btn-secondary"
+            href="https://easytopick.in"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Preview on easytopick.in ↗
+          </a>
+          <button id="btnPublishSaleor" class="btn btn-success">
+            Apply &amp; Publish to easytopick.in
+          </button>
+        </div>
+      </section>
+    </main>
+
+    <!-- BLOG STUDIO & PUBLISHER VIEW -->
+    <section id="viewBlogStudio" class="blog-studio-grid hidden">
+      <aside class="panel">
+        <div class="panel-header">
+          <h2>Recent Saleor Blogs</h2>
+          <button id="btnRefreshBlogs" class="btn btn-secondary btn-sm">↻</button>
+        </div>
+        <div id="recentBlogsList" class="product-list">
+          <div class="empty-state">Connect to Saleor to load existing blog posts.</div>
+        </div>
+      </aside>
+
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Blog Studio &amp; 1-Click Publisher</h2>
+            <p class="panel-caption">Create SEO-rich articles linked to easytopick.in books</p>
+          </div>
+          <div class="header-actions">
+            <button id="btnBlogModeSingle" class="filter-pill active" type="button">
+              Single Blog
+            </button>
+            <button id="btnBlogModeBulk" class="filter-pill" type="button">
+              Bulk Blog Queue
+            </button>
+            <button id="btnBlogClear" class="btn btn-secondary btn-sm" type="button">
+              🗑️ Clear Blog
+            </button>
+            <button id="btnGenerateFullBlog" class="btn btn-primary btn-sm">
+              ✨ Generate Full Article
+            </button>
+          </div>
+        </div>
+
+        <div id="blogBulkQueueWrap" class="panel-scroll hidden">
+          <div class="card">
+            <div class="card-header">
+              <h3>Bulk Blog Generator &amp; Drip Schedule (Max 20 per batch)</h3>
+              <button id="btnBulkBlogStart" class="btn btn-primary btn-sm" type="button">
+                ▶ Generate Bulk Drafts
+              </button>
+            </div>
+            <p class="muted-text" style="margin: 0 0 8px">
+              Har line par ek topic likhein (optional: <code>Title | target keyword</code>). Category &amp; Author Single Blog dropdown se auto-use honge, aur <code>seo-trend-studio/blog-covers/</code> ki images order me attach ho jayengi.
+            </p>
+            <textarea
+              id="bulkBlogTopicsInput"
+              rows="5"
+              placeholder="CBSE Class 12 Sample Papers 2027 PDF &amp; Marking Scheme | cbse 12th sample paper 2027&#10;RBSE Class 12 Deskwork 2027 Sanjiv vs Excellent | rbse 12th deskwork 2027&#10;REET 2027 Best Books Hindi Medium Level 1 &amp; 2 | reet 2027 best books"
+            ></textarea>
+            <div id="bulkBlogProgressText" class="muted-text" style="margin-top: 8px">Ready.</div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>Generated Blog Drafts (Review &amp; Approve)</h3>
+              <div class="header-actions">
+                <select id="bulkBlogPublishMode" style="width: 190px">
+                  <option value="DRAFT">Save as Draft</option>
+                  <option value="SCHEDULED">Drip Schedule (2/day)</option>
+                  <option value="PUBLISHED">Publish Live Now</option>
+                </select>
+                <button id="btnBulkBlogApprove" class="btn btn-success btn-sm" type="button">
+                  ✓ Approve &amp; Publish Selected
+                </button>
+              </div>
+            </div>
+            <div class="gsc-table-scroll">
+              <table class="gsc-table">
+                <thead>
+                  <tr><th>Use</th><th>Blog Title &amp; Slug</th><th>Words &amp; Links</th><th>Local Cover</th><th>Status</th></tr>
+                </thead>
+                <tbody id="bulkBlogTableBody">
+                  <tr><td colspan="5" class="empty-state">Paste topics above and click Generate Bulk Drafts.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div id="blogSingleEditorWrap" class="panel-scroll">
+          <div class="card">
+            <div class="card-header" style="margin-bottom: 6px">
+              <h3>📄 Antigravity Ready Blog Drafts (<code>seo-trend-studio/blog-drafts/</code>)</h3>
+              <button id="btnRefreshLocalDrafts" class="btn btn-secondary btn-xs" type="button">
+                ↻ Load Ready Drafts
+              </button>
+            </div>
+            <div id="localDraftsList" class="chip-container">
+              <span class="muted-text">Click "Load Ready Drafts" to import full blogs prepared by Antigravity IDE.</span>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="context-grid">
+              <div>
+                <label class="field-label" for="blogTopicTitle">Blog Title / Topic</label>
+                <input
+                  id="blogTopicTitle"
+                  type="text"
+                  placeholder="e.g. Best NEET Physics Books 2026 in India"
+                />
+              </div>
+              <div>
+                <label class="field-label" for="blogTargetKeyword">Primary Target Keyword</label>
+                <input
+                  id="blogTargetKeyword"
+                  type="text"
+                  placeholder="e.g. best neet physics books 2026"
+                />
+              </div>
+              <div>
+                <label class="field-label" for="blogSlug">URL Slug</label>
+                <input id="blogSlug" type="text" placeholder="best-neet-physics-books-2026" />
+              </div>
+              <div>
+                <label class="field-label" for="blogAttachedBook">Linked Product (Internal Link)</label>
+                <input
+                  id="blogAttachedBook"
+                  type="text"
+                  placeholder="Auto-linked from selected PDP or enter book name"
+                />
+              </div>
+              <div>
+                <label class="field-label" for="blogCategorySelect">Blog Category</label>
+                <select id="blogCategorySelect"></select>
+              </div>
+              <div>
+                <label class="field-label" for="blogAuthorSelect">Blog Author</label>
+                <select id="blogAuthorSelect"></select>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="field-group">
+              <label class="field-label" for="blogExcerpt">Excerpt / Summary</label>
+              <textarea id="blogExcerpt" rows="2" placeholder="Short summary for blog listing..."></textarea>
+            </div>
+            <div class="context-grid">
+              <div>
+                <label class="field-label" for="blogSeoTitle">Blog SEO Title (50–60 chars)</label>
+                <input id="blogSeoTitle" type="text" placeholder="SEO Title..." />
+              </div>
+              <div>
+                <label class="field-label" for="blogSeoDesc">Blog Meta Description (140–160 chars)</label>
+                <input id="blogSeoDesc" type="text" placeholder="Meta description..." />
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>Article Content (HTML)</h3>
+              <div class="card-actions">
+                <button id="btnBlogAutoLink" class="btn btn-ghost btn-xs" type="button">
+                  🔗 Auto-Link Books
+                </button>
+                <button id="btnBlogModeCode" class="filter-pill active" type="button">HTML Code</button>
+                <button id="btnBlogModePreview" class="filter-pill" type="button">Live Preview</button>
+              </div>
+            </div>
+            <textarea
+              id="blogContentHtml"
+              rows="12"
+              placeholder="<p>Write or generate your SEO article HTML here...</p>"
+            ></textarea>
+            <div id="blogContentPreview" class="blog-html-preview hidden"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>Featured Blog Image (Upload or AI Generate)</h3>
+              <div class="card-actions">
+                <input id="blogImageFileInput" type="file" accept="image/*" class="hidden" />
+                <button id="btnBlogUploadImage" class="btn btn-secondary btn-xs" type="button">
+                  📤 Upload Image
+                </button>
+                <button id="btnBlogGenImage" class="btn btn-primary btn-xs" type="button">
+                  🎨 Generate AI Cover
+                </button>
+              </div>
+            </div>
+            <div class="context-grid">
+              <div>
+                <label class="field-label" for="blogFeaturedImageUrl">Featured Image URL</label>
+                <input
+                  id="blogFeaturedImageUrl"
+                  type="text"
+                  placeholder="https://... (auto-filled after upload/AI)"
+                />
+              </div>
+              <div>
+                <label class="field-label" for="blogFeaturedImageAlt">Image Alt Text (SEO)</label>
+                <input
+                  id="blogFeaturedImageAlt"
+                  type="text"
+                  placeholder="e.g. Best NEET Physics Books 2026 Cover"
+                />
+              </div>
+            </div>
+            <div id="blogImagePreviewWrap" class="hidden" style="margin-top: 10px">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+                <span id="blogImagePreviewStatus" class="pill pill-warn">Preview Ready (Click "Add &amp; Upload" to save)</span>
+                <div class="header-actions">
+                  <button id="btnBlogRegenImage" class="btn btn-secondary btn-xs" type="button">
+                    ↻ Regenerate
+                  </button>
+                  <button id="btnBlogApproveUploadImage" class="btn btn-success btn-xs" type="button">
+                    ✓ Add &amp; Upload This Image to Blog
+                  </button>
+                </div>
+              </div>
+              <img
+                id="blogImagePreview"
+                src=""
+                alt="Featured preview"
+                style="width: 100%; max-width: 520px; aspect-ratio: 16/9; object-fit: cover; border-radius: 8px; border: 1px solid var(--border)"
+              />
+            </div>
+
+            <div style="margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--border)">
+              <div class="card-header" style="margin-bottom: 6px">
+                <span class="field-label" style="margin: 0">📁 Antigravity Local Covers (<code>seo-trend-studio/blog-covers/</code>)</span>
+                <div class="card-actions">
+                  <button id="btnCopyAgCoverPrompt" class="btn btn-ghost btn-xs" type="button">
+                    📋 Copy Antigravity Image Brief
+                  </button>
+                  <button id="btnRefreshLocalCovers" class="btn btn-secondary btn-xs" type="button">
+                    ↻ Refresh
+                  </button>
+                </div>
+              </div>
+              <div id="localCoversGrid" class="chip-container">
+                <span class="muted-text">Click Refresh to load covers saved in blog-covers/</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel-footer">
+          <div class="header-actions">
+            <a
+              id="btnPreviewBlog"
+              class="btn btn-secondary"
+              href="https://easytopick.in/india/blogs"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Open easytopick.in/india/blogs ↗
+            </a>
+            <a
+              class="btn btn-ghost btn-sm"
+              href="https://dashboard.easytopick.in/blogs/new"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Dashboard /blogs/new ↗
+            </a>
+          </div>
+          <div class="header-actions">
+            <button id="btnSaveBlogDraft" class="btn btn-secondary" type="button">
+              Save as Draft
+            </button>
+            <button id="btnPublishBlogLive" class="btn btn-success" type="button">
+              Publish Live to easytopick.in
+            </button>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <!-- GOOGLE SEARCH CONSOLE VIEW -->
+    <section id="viewGscStudio" class="gsc-studio-wrap hidden">
+      <div id="gscSetupGuide" class="card gsc-setup-card hidden">
+        <h2>Google Search Console Setup Guide (easytopick.in)</h2>
+        <p id="gscSetupReason" class="muted-text"></p>
+        <ol id="gscSetupSteps" class="gsc-setup-steps"></ol>
+      </div>
+
+      <div id="gscDashboard" class="gsc-dashboard">
+        <div class="gsc-stats-grid">
+          <div class="card gsc-stat-card">
+            <span class="muted-text">Total Clicks</span>
+            <strong id="gscStatClicks">0</strong>
+          </div>
+          <div class="card gsc-stat-card">
+            <span class="muted-text">Total Impressions</span>
+            <strong id="gscStatImpressions">0</strong>
+          </div>
+          <div class="card gsc-stat-card">
+            <span class="muted-text">Average CTR</span>
+            <strong id="gscStatCtr">0%</strong>
+          </div>
+          <div class="card gsc-stat-card">
+            <span class="muted-text">Average Position</span>
+            <strong id="gscStatPosition">0.0</strong>
+          </div>
+        </div>
+
+        <div class="gsc-main-grid">
+          <div class="panel">
+            <div class="panel-header">
+              <div class="filter-pills small" id="gscFilterPills" style="margin: 0">
+                <button class="filter-pill active" data-gscfilter="all">All Pages</button>
+                <button class="filter-pill" data-gscfilter="quick-wins">Quick Wins (Pos 8–20)</button>
+                <button class="filter-pill" data-gscfilter="low-ctr">Low CTR</button>
+              </div>
+              <div class="header-actions">
+                <input id="gscSearchInput" type="search" placeholder="Filter URL..." style="width: 180px" />
+                <select id="gscDaysSelect" style="width: 110px">
+                  <option value="28">28 Days</option>
+                  <option value="7">7 Days</option>
+                  <option value="90">90 Days</option>
+                </select>
+                <button id="btnRefreshGsc" class="btn btn-secondary btn-sm">↻</button>
+              </div>
+            </div>
+            <div class="gsc-table-scroll">
+              <table class="gsc-table">
+                <thead>
+                  <tr>
+                    <th>Page / Product</th>
+                    <th data-sort="clicks">Clicks ⇅</th>
+                    <th data-sort="impressions">Impr. ⇅</th>
+                    <th data-sort="ctr">CTR ⇅</th>
+                    <th data-sort="position">Pos ⇅</th>
+                    <th>Opportunity</th>
+                  </tr>
+                </thead>
+                <tbody id="gscTableBody">
+                  <tr><td colspan="6" class="empty-state">Loading Search Console data...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2 id="gscDetailTitle">Select a Page</h2>
+                <p class="panel-caption">Top Google queries &amp; 14d performance trend</p>
+              </div>
+              <button id="btnGscOptimizeProduct" class="btn btn-primary btn-sm" disabled>
+                Optimize this product →
+              </button>
+            </div>
+            <div class="panel-scroll">
+              <div class="card">
+                <div class="card-header"><h3>Top Queries (India)</h3></div>
+                <div id="gscQueriesContainer"><span class="muted-text">Click a row on the left.</span></div>
+              </div>
+              <div class="card">
+                <div class="card-header"><h3>Before vs After Clicks (14 Days)</h3></div>
+                <div id="gscChartContainer"><span class="muted-text">Click a row to view trend.</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- BULK OPTIMIZER VIEW -->
+    <section id="viewBulkStudio" class="blog-studio-grid hidden">
+      <aside class="panel">
+        <div class="panel-header">
+          <h2>Select Books (Max 100)</h2>
+          <span class="pill pill-neutral"><span id="bulkSelectedCount">0</span> selected</span>
+        </div>
+        <div class="product-controls">
+          <div class="filter-pills" id="bulkFilterPills" style="margin-top: 0">
+            <button class="filter-pill active" data-bulkfilter="all">All</button>
+            <button class="filter-pill" data-bulkfilter="missing-title">Missing Title</button>
+            <button class="filter-pill" data-bulkfilter="missing-meta">Missing Meta</button>
+            <button class="filter-pill" data-bulkfilter="missing-faqs">Missing FAQs</button>
+          </div>
+          <div class="input-row" style="margin-top: 8px">
+            <button id="btnBulkSelectAll" class="btn btn-secondary btn-xs" type="button">Select All</button>
+            <button id="btnBulkClear" class="btn btn-ghost btn-xs" type="button">Clear</button>
+          </div>
+        </div>
+        <div id="bulkProductList" class="product-list"></div>
+      </aside>
+
+      <section class="panel">
+        <div class="panel-header">
+          <div class="header-actions">
+            <select id="bulkModeSelect" style="width: 170px">
+              <option value="missing_only">Missing Fields Only</option>
+              <option value="overwrite">Overwrite All</option>
+            </select>
+            <button id="btnBulkStart" class="btn btn-primary btn-sm" type="button">▶ Start Bulk AI</button>
+            <button id="btnBulkCancel" class="btn btn-secondary btn-sm" type="button" disabled>Cancel</button>
+          </div>
+          <div class="header-actions">
+            <button id="btnBulkApproveValid" class="btn btn-secondary btn-sm" type="button">Approve All Valid</button>
+            <button id="btnBulkExportCsv" class="btn btn-secondary btn-sm" type="button">Export CSV</button>
+            <button id="btnBulkPublishApproved" class="btn btn-success btn-sm" type="button">Publish Approved</button>
+          </div>
+        </div>
+        <div id="bulkWarningBanner" class="info-banner hidden" style="margin: 10px 14px 0">
+          ⚠️ Pehle 20 products par AI content test karna safe rehta hai before publishing large batches.
+        </div>
+        <div style="padding: 10px 14px; border-bottom: 1px solid var(--border)">
+          <div class="progress-track"><div id="bulkProgressBar" class="progress-fill"></div></div>
+          <div id="bulkProgressText" class="muted-text" style="margin-top: 4px">Ready.</div>
+        </div>
+        <div class="gsc-table-scroll">
+          <table class="gsc-table">
+            <thead>
+              <tr>
+                <th>Product &amp; Validation</th>
+                <th>Old SEO</th>
+                <th>New Draft (Editable)</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="bulkResultsBody">
+              <tr><td colspan="5" class="empty-state">Select products and click Start Bulk AI.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+
+    <!-- CATEGORY & EXAM HUB SEO VIEW -->
+    <section id="viewCategoryStudio" class="blog-studio-grid hidden">
+      <aside class="panel">
+        <div class="panel-header">
+          <h2>Saleor Categories</h2>
+          <button id="btnCatRefresh" class="btn btn-secondary btn-sm">↻</button>
+        </div>
+        <div id="catList" class="product-list">
+          <div class="empty-state">Click ↻ or connect Saleor to load categories.</div>
+        </div>
+      </aside>
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 id="catSelectedTitle">Select a Category</h2>
+            <p class="panel-caption">Exam Hub &amp; Category Landing Page SEO</p>
+          </div>
+          <div class="header-actions">
+            <select id="catExamTemplate" style="width: 150px">
+              <option value="">Auto Exam</option>
+              <option value="NEET 2026">NEET Hub</option>
+              <option value="JEE Mains & Advanced">JEE Hub</option>
+              <option value="UPSC CSE">UPSC Hub</option>
+              <option value="SSC CGL/CHSL">SSC Hub</option>
+              <option value="RAS / REET">RAS / REET Hub</option>
+            </select>
+            <button id="btnCatGenerate" class="btn btn-primary btn-sm" type="button">✨ Generate</button>
+            <button id="btnCatPublish" class="btn btn-success btn-sm" type="button">Publish to Saleor</button>
+          </div>
+        </div>
+        <div class="panel-scroll">
+          <div class="card">
+            <div class="field-group">
+              <label class="field-label" for="catSeoTitle">Category SEO Title</label>
+              <input id="catSeoTitle" type="text" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="catSeoDesc">Category Meta Description</label>
+              <textarea id="catSeoDesc" rows="2"></textarea>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="catIntro">Category Intro &amp; Buying Guide</label>
+              <textarea id="catIntro" rows="5"></textarea>
+            </div>
+            <div class="muted-text">Top Internal Book Links: <span id="catInternalLinks">—</span></div>
+          </div>
+          <div class="card">
+            <div class="card-header"><h3>Generated Category FAQs</h3></div>
+            <div id="catFaqsPreview" class="faq-list"></div>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <!-- LINKING, QUALITY & IMAGE SEO VIEW -->
+    <section id="viewToolsStudio" class="gsc-studio-wrap hidden" style="overflow-y: auto">
+      <div class="gsc-main-grid">
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Content Quality &amp; Duplicate Checker</h2>
+            <button id="btnRunQualityCheck" class="btn btn-primary btn-sm" type="button">Analyze</button>
+          </div>
+          <div class="panel-scroll">
+            <div class="field-group">
+              <label class="field-label" for="qualKeywordInput">Target Keyword</label>
+              <input id="qualKeywordInput" type="text" placeholder="e.g. neet physics pyq" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="qualDescInput">PDP / Blog Text</label>
+              <textarea id="qualDescInput" rows="4" placeholder="Paste description to check word count, density, readability..."></textarea>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="qualRefInput">Publisher Reference Text (Optional for Duplicate Check)</label>
+              <textarea id="qualRefInput" rows="2" placeholder="Paste original publisher blurb to check Jaccard similarity..."></textarea>
+            </div>
+            <div id="qualResults"></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Internal Linking &amp; Orphan Detector</h2>
+            <div class="header-actions">
+              <button id="btnScanBlogLinks" class="btn btn-primary btn-sm" type="button">Scan Blog Links</button>
+              <button id="btnApplyBlogLinks" class="btn btn-success btn-sm" type="button" disabled>
+                Auto-Apply to Blog Draft
+              </button>
+              <button id="btnScanOrphans" class="btn btn-secondary btn-sm" type="button">Find Orphans</button>
+            </div>
+          </div>
+          <div class="panel-scroll">
+            <div class="field-group">
+              <label class="field-label" for="linkScanInput">Blog HTML (or leave blank to use Blog Studio HTML)</label>
+              <textarea id="linkScanInput" rows="3" placeholder="Paste blog HTML..."></textarea>
+            </div>
+            <div id="linkScanResults" class="faq-list"></div>
+            <div id="orphanResults" style="margin-top: 10px"></div>
+            <div class="card" style="margin-top: 12px">
+              <div class="card-header">
+                <h3>Topic Clusters &amp; Pillar Pages</h3>
+                <button id="btnLoadClusters" class="btn btn-secondary btn-xs" type="button">Build Clusters</button>
+              </div>
+              <div id="clustersList" class="faq-list">
+                <span class="muted-text">Click Build Clusters to map Categories to Books &amp; Blogs.</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel" style="min-height: 260px">
+        <div class="panel-header">
+          <h2>Image SEO Audit (Alt Text, File Size &amp; Filenames)</h2>
+          <div class="header-actions">
+            <button id="btnAuditImages" class="btn btn-primary btn-sm" type="button">Run Image Audit</button>
+            <button id="btnPublishImageAlts" class="btn btn-success btn-sm" type="button">Publish Selected Alts</button>
+          </div>
+        </div>
+        <div class="gsc-table-scroll">
+          <table class="gsc-table">
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th>Issues</th>
+                <th>Suggested Alt Text (Editable)</th>
+                <th>Apply</th>
+              </tr>
+            </thead>
+            <tbody id="imageAuditBody">
+              <tr><td colspan="4" class="empty-state">Click Run Image Audit to scan Saleor product images.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- KEYWORD RANK TRACKER VIEW -->
+    <section id="viewRankings" class="gsc-studio-wrap hidden" style="overflow-y: auto">
+      <div class="gsc-stats-grid">
+        <div class="card gsc-stat-card"><span class="muted-text">Tracked Keywords</span><strong id="rkTotal">0</strong></div>
+        <div class="card gsc-stat-card"><span class="muted-text">Top 3 (Google IN)</span><strong id="rkTop3">0</strong></div>
+        <div class="card gsc-stat-card"><span class="muted-text">Top 10 (Google IN)</span><strong id="rkTop10">0</strong></div>
+        <div class="card gsc-stat-card"><span class="muted-text">Ranking Drops</span><strong id="rkDrops">0</strong></div>
+      </div>
+      <div class="panel">
+        <div class="panel-header">
+          <div class="header-actions" style="flex-wrap: wrap">
+            <input id="rkInputKw" type="text" placeholder="Keyword (e.g. neet physics book)" style="width: 220px" />
+            <input id="rkInputUrl" type="text" placeholder="/products/slug (optional)" style="width: 190px" />
+            <input id="rkInputExam" type="text" placeholder="Exam (NEET/UPSC/REET)" style="width: 160px" />
+            <button id="btnRkAdd" class="btn btn-primary btn-sm" type="button">+ Track Keyword</button>
+          </div>
+          <span id="rkProviderNote" class="muted-text"></span>
+        </div>
+        <div class="gsc-table-scroll">
+          <table class="gsc-table">
+            <thead>
+              <tr><th>Keyword</th><th>Target URL</th><th>Position</th><th>Change</th><th>Last Checked</th><th>Actions</th></tr>
+            </thead>
+            <tbody id="rkTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- INDIA TREND RADAR & BOOK OPPORTUNITY FINDER -->
+    <section id="viewTrendRadar" class="gsc-studio-wrap hidden" style="overflow-y: auto">
+      <div class="panel" style="flex-shrink: 0">
+        <div class="panel-header">
+          <div>
+            <h2>Trending Book Opportunity Finder (India)</h2>
+            <p class="panel-caption">Connects exam keywords with your Saleor catalog without creating fake products</p>
+          </div>
+          <div class="header-actions">
+            <input id="oppKeywordInput" type="text" placeholder="e.g. NEET UG 2027 Biology Books" style="width: 280px" />
+            <button id="btnOppRun" class="btn btn-primary btn-sm" type="button">Find Opportunities</button>
+          </div>
+        </div>
+        <div class="panel-scroll" id="oppResultsBox">
+          <span class="muted-text">Click any exam query below or enter a trending keyword above.</span>
+        </div>
+      </div>
+      <div id="examHubsGrid" class="exam-hubs-grid"></div>
+    </section>
+
+    <!-- COMPETITOR ANALYSIS VIEW -->
+    <section id="viewCompetitors" class="gsc-studio-wrap hidden" style="overflow-y: auto">
+      <div class="panel" style="flex-shrink: 0">
+        <div class="panel-header">
+          <h2>Tracked Competitor Domains</h2>
+          <div class="header-actions">
+            <input id="compDomainInput" type="text" placeholder="e.g. bookswagon.com" style="width: 220px" />
+            <button id="btnCompAdd" class="btn btn-primary btn-sm" type="button">+ Add Domain</button>
+          </div>
+        </div>
+        <div class="panel-scroll">
+          <div id="compDomainsList" class="chip-container"></div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-header">
+          <h2>SERP &amp; Keyword Gap Analyzer</h2>
+          <div class="header-actions">
+            <input id="compQueryInput" type="text" placeholder="Enter book or exam query..." style="width: 260px" />
+            <button id="btnCompRunGap" class="btn btn-primary btn-sm" type="button">Analyze Gap</button>
+          </div>
+        </div>
+        <div class="panel-scroll" id="compGapResults">
+          <span class="muted-text">Enter a query above to compare competitor SERP titles &amp; missing terms.</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- TECHNICAL SEO CRAWLER VIEW -->
+    <section id="viewCrawler" class="gsc-studio-wrap hidden" style="overflow-y: auto">
+      <div class="panel" style="flex-shrink: 0">
+        <div class="panel-header">
+          <div>
+            <h2>SSRF-Safe Technical SEO Crawler (easytopick.in)</h2>
+            <p id="crawlStatsSummary" class="panel-caption">Run an audit to check 404s, canonicals, H1s, schemas, robots.txt &amp; sitemap.xml</p>
+          </div>
+          <div class="header-actions">
+            <select id="crawlSeverityFilter" style="width: 130px">
+              <option value="all">All Severities</option>
+              <option value="critical">Critical</option>
+              <option value="warning">Warning</option>
+              <option value="info">Info</option>
+            </select>
+            <input id="crawlMaxPages" type="text" value="15" style="width: 60px" title="Max Pages (up to 50)" />
+            <button id="btnCrawlStart" class="btn btn-primary btn-sm" type="button">▶ Run Technical Crawl</button>
+          </div>
+        </div>
+        <div class="panel-scroll">
+          <label class="field-label" for="crawlSeedUrls">Optional Specific URLs (one per line, easytopick.in only)</label>
+          <textarea id="crawlSeedUrls" rows="2" placeholder="Leave blank to crawl from storefront root..."></textarea>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="gsc-table-scroll">
+          <table class="gsc-table">
+            <thead>
+              <tr><th>Severity</th><th>Type</th><th>URL</th><th>Issue</th><th>Status</th></tr>
+            </thead>
+            <tbody id="crawlIssuesBody">
+              <tr><td colspan="5" class="empty-state">No crawl report loaded yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ANALYTICS & REVENUE ATTRIBUTION VIEW -->
+    <section id="viewAnalytics" class="gsc-studio-wrap hidden" style="overflow-y: auto">
+      <div class="gsc-stats-grid">
+        <div class="card gsc-stat-card"><span class="muted-text">Saleor Orders (Recent 50)</span><strong id="anOrdersCount">0</strong></div>
+        <div class="card gsc-stat-card"><span class="muted-text">Total Saleor Revenue</span><strong id="anTotalRevenue">₹0</strong></div>
+        <div class="card gsc-stat-card"><span class="muted-text">GSC Organic Clicks (28d)</span><strong id="anGscClicks">0</strong></div>
+        <div class="card gsc-stat-card"><span class="muted-text">GA4 Organic Attribution</span><strong id="anGa4Status">Not Set</strong></div>
+      </div>
+      <div class="info-banner" id="anAttributionNote"></div>
+      <div class="panel">
+        <div class="panel-header"><h2>Top Selling Books (Saleor Orders)</h2></div>
+        <div class="gsc-table-scroll">
+          <table class="gsc-table">
+            <thead><tr><th>Product</th><th>Units Sold</th><th>Total Revenue (INR)</th></tr></thead>
+            <tbody id="anTopProductsBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- AUTOMATION CENTER VIEW -->
+    <section id="viewAutomation" class="gsc-studio-wrap hidden" style="overflow-y: auto">
+      <div class="gsc-main-grid">
+        <div class="panel">
+          <div class="panel-header"><h2>SEO Automation Rules (Draft &amp; Approval Gated)</h2></div>
+          <div class="panel-scroll" id="autoRulesList"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-header"><h2>Execution History</h2></div>
+          <div class="panel-scroll" id="autoHistoryList"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- HISTORY, APPROVALS & ROLLBACK VIEW -->
+    <section id="viewApprovals" class="gsc-studio-wrap hidden" style="overflow-y: auto">
+      <div class="panel">
+        <div class="panel-header">
+          <h2>SEO Change History, Approvals &amp; 1-Click Rollback</h2>
+          <div class="header-actions">
+            <select id="appFilterSelect" style="width: 140px">
+              <option value="all">All Changes</option>
+              <option value="pending">Pending</option>
+              <option value="approved">Approved</option>
+              <option value="rejected">Rejected</option>
+              <option value="rolled_back">Rolled Back</option>
+            </select>
+            <button id="btnAppRefresh" class="btn btn-secondary btn-sm" type="button">↻</button>
+          </div>
+        </div>
+        <div class="gsc-table-scroll">
+          <table class="gsc-table">
+            <thead>
+              <tr><th>Entity &amp; Source</th><th>Previous SEO Title</th><th>New SEO Title</th><th>Status</th><th>Actions</th></tr>
+            </thead>
+            <tbody id="appHistoryBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- SETTINGS & BACKUPS VIEW -->
+    <section id="viewSettings" class="gsc-studio-wrap hidden" style="overflow-y: auto">
+      <div class="panel">
+        <div class="panel-header">
+          <h2>Integrations, Environment &amp; Data Backups</h2>
+          <button id="btnCreateBackup" class="btn btn-primary btn-sm" type="button">💾 Create JSON Backup</button>
+        </div>
+        <div class="panel-scroll" id="setInfoBox"></div>
+      </div>
+    </section>
+
+      </div> <!-- /.main-workspace -->
+    </div> <!-- /.app-shell -->
+
+    <!-- Antigravity IDE Prompt & JSON Bridge Modal -->
+    <div id="promptBridgeModal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-backdrop" id="promptBridgeBackdrop"></div>
+      <div class="modal-dialog modal-lg">
+        <div class="modal-header">
+          <h3>Antigravity IDE / Free AI JSON Bridge</h3>
+          <button id="btnClosePromptBridge" class="btn btn-ghost btn-sm">✕</button>
+        </div>
+        <div class="modal-body">
+          <p class="muted-text">
+            Bina paid API key ke bhi aap 1) Prompt copy karke Antigravity IDE chat me paste karein,
+            aur 2) Mila hua JSON neeche paste karke 1-click me sab fields auto-fill karein.
+          </p>
+          <div class="field-group">
+            <div class="field-label-row">
+              <label class="field-label" for="bridgePromptText">Step 1: Copy Prompt</label>
+              <button id="btnCopyBridgePrompt" class="btn btn-ghost btn-xs" type="button">
+                Copy Prompt
+              </button>
+            </div>
+            <textarea id="bridgePromptText" rows="5" readonly></textarea>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="bridgeJsonInput">Step 2: Paste AI JSON Here</label>
+            <textarea
+              id="bridgeJsonInput"
+              rows="6"
+              placeholder='{"seoTitle":"...","seoDescription":"...","examTags":[...],"highlights":"...","faqs":[...],"blogs":[...]}'
+            ></textarea>
+          </div>
+          <button id="btnApplyBridgeJson" class="btn btn-primary btn-full" type="button">
+            Apply JSON to SEO Studio
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Saleor Auth Modal -->
+    <div id="authModal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-backdrop" id="authModalBackdrop"></div>
+      <div class="modal-dialog">
+        <div class="modal-header">
+          <h3>Connect to Saleor Admin</h3>
+          <button id="btnCloseAuth" class="btn btn-ghost btn-sm">✕</button>
+        </div>
+        <div class="modal-body">
+          <div id="envAuthNotice" class="info-banner hidden">
+            <span>Staff credentials detected in <code>.env</code>.</span>
+            <button id="btnLoginEnv" class="btn btn-primary btn-xs">Quick Login (.env)</button>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="authEmail">Staff Email</label>
+            <input id="authEmail" type="email" placeholder="admin@easytopick.in" />
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="authPassword">Password</label>
+            <input id="authPassword" type="password" placeholder="••••••••" />
+          </div>
+          <button id="btnLoginSubmit" class="btn btn-primary btn-full">Login to Saleor</button>
+
+          <div class="divider">OR paste existing JWT token</div>
+
+          <div class="field-group">
+            <label class="field-label" for="authTokenInput">Saleor JWT Token</label>
+            <input id="authTokenInput" type="password" placeholder="eyJhbGciOi..." />
+          </div>
+          <button id="btnSaveToken" class="btn btn-secondary btn-full">Use Token</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast Container -->
+    <div id="toastContainer" class="toast-container"></div>
+
+    <script type="module" src="/js/app.js"></script>
+  </body>
+</html>

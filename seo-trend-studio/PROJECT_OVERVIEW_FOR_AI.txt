@@ -1,0 +1,57 @@
+================================================================================
+EASYTOPICK.IN — SEO & TREND STUDIO (COMPLETE PROJECT OVERVIEW)
+(Share this file with Claude, ChatGPT, or any AI for architecture review & ideas)
+================================================================================
+
+1. BUSINESS & TECH CONTEXT
+- Storefront: https://easytopick.in (Indian Online Bookstore)
+- Target Market: India (geo=IN, gl=in, INR ₹), English + Hindi/Hinglish buyers, competitive exams (NEET, JEE, UPSC, SSC, RAS, REET, CBSE/NCERT).
+- Backend Platform: Saleor v3.22 GraphQL API.
+- Tool Location: `/seo-trend-studio/` inside the Saleor Dashboard repo.
+- Run Command: `pnpm run start:seo-studio` (http://localhost:9010)
+- Stack: Zero-dependency Node.js backend (`http`, `https`, `fs`, `crypto`, `path`, `url`) + Vanilla HTML5 / CSS3 / Modular ES6 JavaScript frontend.
+- Persistence: Atomic JSON writes (`tmp -> rename`) in `/seo-trend-studio/data/` (`gsc-cache.json`, `jobs.json`, `drafts.json`, gitignored).
+
+2. FILE STRUCTURE (`/seo-trend-studio/`)
+- `server.js`                 -> Main HTTP server, static file host, Saleor GraphQL proxy, Gemini/Google API router
+- `lib/storage.js`            -> Atomic JSON read/write + MemoryTtlCache
+- `lib/httpClient.js`         -> Unified HTTP client (15s timeout, 3x exponential backoff retry on 429/5xx)
+- `lib/gsc.js`                -> Google Search Console RS256 JWT auth (Node crypto), 6h cache, Quick Wins & Low CTR
+- `lib/bulkQueue.js`          -> Persistent Bulk AI job runner (concurrency max 2, duplicate & validation checks)
+- `lib/isbn.js`               -> Dual-source ISBN lookup (Google Books + Open Library) with conflict & confidence score
+- `lib/prompts.js`            -> Anti-hallucination Gemini prompts, responseSchema, Hindi/English detection, validation
+- `lib/quality.js`            -> Pure-JS word count, keyword density, readability, Jaccard 3-shingle duplicate score
+- `lib/linker.js`             -> Blog HTML unlinked book scanner, orphan page detector, related links helper
+- `lib/imageSeo.js`           -> Missing alt, HEAD file size check, bad filename audit, auto alt-text generator
+- `public/index.html`         -> 6-Tab Studio UI
+- `public/styles.css`         -> Responsive Saleor-aligned CSS
+- `public/js/api.js`          -> Fetch client + Saleor JWT localStorage auth
+- `public/js/audit.js`        -> 0-100 SEO Health Score & product filters
+- `public/js/trends.js`       -> Google Autocomplete (gl=in), Trends (geo=IN), Storefront Search Insights
+- `public/js/generator.js`    -> FAQ editor, Blog outlines, Full JSON-LD Suite (Book+Product+Offer, BreadcrumbList, Organization, WebSite, FAQPage)
+- `public/js/blogStudio.js`   -> Blog HTML editor, live preview, Saleor blogPostCreate & blogPostPublish
+- `public/js/gscTab.js`       -> Search Console summary, Quick Wins table, SVG 14-day before/after chart
+- `public/js/bulkTab.js`      -> Bulk selection (max 100, 20+ warning), Old vs New diff, approval queue, CSV export
+- `public/js/categoryTab.js`  -> Category & Exam Hub SEO generator + Saleor categoryUpdate
+- `public/js/toolsTab.js`     -> Content Quality Checker, Internal Linking & Orphan Scanner, Image SEO Audit
+- `public/js/app.js`          -> Main state, tab switcher, ISBN verify, Antigravity Prompt/JSON bridge
+
+3. ALL API ENDPOINTS (`server.js`)
+- Health & Auth:     GET /api/health, POST /api/auth/login
+- Products:          GET /api/products, POST /api/products/publish (productUpdate + updateMetadata)
+- Keywords & Trends: GET /api/keywords/autocomplete, GET /api/trends, GET /api/trends/daily-india, GET /api/storefront/searches
+- Books & ISBN:      GET /api/books/enrich, GET /api/books/verify?isbn=...
+- AI Generation:     POST /api/ai/keywords, POST /api/ai/generate, POST /api/ai/generate-blog (Gemini `gemini-3.5-flash-lite` + fallback)
+- Blogs:             GET /api/blogs/meta, POST /api/blogs/publish (blogPostCreate + blogPostPublish)
+- Search Console:    GET /api/gsc/status, /pages, /queries, /quick-wins, /low-ctr, /compare
+- Bulk Optimizer:    POST /api/bulk/start, GET /api/bulk/status/:id, /results/:id, POST /api/bulk/cancel/:id, /approve
+- Categories:        GET /api/categories, POST /api/categories/generate, /publish
+- Linking/Qual/Img:  POST /api/linking/scan, GET /api/linking/orphans, POST /api/quality/check, GET /api/images/audit, POST /api/images/publish-alt
+- Storefront Sync:   POST /api/storefront/sync (/api/revalidate + /api/indexnow)
+
+4. ENVIRONMENT VARIABLES (`.env`)
+- API_URL, STOREFRONT_URL, SEO_STUDIO_PORT, SALEOR_STAFF_EMAIL, SALEOR_STAFF_PASSWORD
+- GEMINI_API_KEY, GEMINI_MODEL (gemini-3.5-flash-lite), OPENAI_API_KEY (optional)
+- SERPAPI_KEY (optional), GSC_SERVICE_ACCOUNT_JSON_PATH, GSC_SITE_URL
+- STOREFRONT_SEARCH_ANALYTICS_URL, REVALIDATE_SECRET, INDEXNOW_KEY (optional)
+================================================================================

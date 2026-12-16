@@ -63,3 +63,8 @@ storybook-static/
 !.claude
 !.claude/**/.claude-plugin/
 playwright-failures*/
+seo-trend-studio/data/
+seo-trend-studio/blog-covers/*
+!seo-trend-studio/blog-covers/.gitkeep
+seo-trend-studio/blog-drafts/*
+!seo-trend-studio/blog-drafts/.gitkeep
