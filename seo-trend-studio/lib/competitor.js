@@ -3,7 +3,7 @@
  */
 
 import { requestWithRetry } from "./httpClient.js";
-import { readJsonFile, writeJsonSerialized } from "./storage.js";
+import { readJsonFile, updateJsonSerialized } from "./storage.js";
 
 const COMPETITORS_FILE = "competitors.json";
 
@@ -14,34 +14,67 @@ export function listCompetitorDomains() {
 }
 
 export async function addCompetitorDomain(domain) {
-  const clean = String(domain || "")
-    .trim()
-    .toLowerCase()
-    .replace(/^https?:\/\//, "")
-    .replace(/^www\./, "")
-    .split("/")[0];
-  if (!clean || !clean.includes(".")) throw new Error("Enter a valid domain (e.g. bookswagon.com).");
-
-  const store = listCompetitorDomains();
-  if (!store.domains.includes(clean)) {
-    store.domains.push(clean);
-    await writeJsonSerialized(COMPETITORS_FILE, store, 1);
+  const raw = String(domain || "").trim();
+  let clean = "";
+  try {
+    const parsed = new URL(raw.includes("://") ? raw : `https://${raw}`);
+    if (
+      parsed.username ||
+      parsed.password ||
+      parsed.port ||
+      parsed.pathname !== "/" ||
+      parsed.search ||
+      parsed.hash
+    )
+      throw new Error();
+    clean = parsed.hostname.replace(/^www\./, "").toLowerCase();
+  } catch {
+    throw new Error("Enter a hostname only, such as bookswagon.com.");
   }
-  return store;
+  if (!clean.includes(".") || clean.length > 253)
+    throw new Error("Enter a valid hostname (e.g. bookswagon.com).");
+
+  let result;
+  await updateJsonSerialized(
+    COMPETITORS_FILE,
+    store => {
+      store.domains = Array.isArray(store.domains)
+        ? store.domains
+        : ["amazon.in", "flipkart.com", "bookswagon.com"];
+      if (!store.domains.includes(clean)) store.domains.push(clean);
+      result = store;
+      return store;
+    },
+    { domains: ["amazon.in", "flipkart.com", "bookswagon.com"] },
+    1,
+  );
+  return result;
 }
 
 export async function removeCompetitorDomain(domain) {
-  const store = listCompetitorDomains();
-  store.domains = store.domains.filter(d => d !== domain);
-  await writeJsonSerialized(COMPETITORS_FILE, store, 1);
-  return store;
+  let result;
+  await updateJsonSerialized(
+    COMPETITORS_FILE,
+    store => {
+      store.domains = (store.domains || []).filter(d => d !== domain);
+      result = store;
+      return store;
+    },
+    { domains: ["amazon.in", "flipkart.com", "bookswagon.com"] },
+    1,
+  );
+  return result;
 }
 
 export function analyzeCompetitorGap({ query, competitors = [], ourTitle = "", ourDesc = "" }) {
   const tokens = new Set(
     competitors
       .flatMap(c => `${c.title} ${c.snippet}`.toLowerCase().split(/[^a-z0-9]+/))
-      .filter(w => w.length >= 4 && !["book", "books", "india", "online", "price", "flipkart", "amazon"].includes(w)),
+      .filter(
+        w =>
+          w.length >= 4 &&
+          !["book", "books", "india", "online", "price", "flipkart", "amazon"].includes(w),
+      ),
   );
   const ourText = `${ourTitle} ${ourDesc}`.toLowerCase();
   const missingTerms = [...tokens].filter(t => !ourText.includes(t)).slice(0, 10);
@@ -51,7 +84,9 @@ export function analyzeCompetitorGap({ query, competitors = [], ourTitle = "", o
     missingTerms,
     avgCompetitorTitleLen:
       competitors.length > 0
-        ? Math.round(competitors.reduce((a, c) => a + (c.title?.length || 0), 0) / competitors.length)
+        ? Math.round(
+            competitors.reduce((a, c) => a + (c.title?.length || 0), 0) / competitors.length,
+          )
         : 0,
     ourTitleLen: ourTitle.length,
     note: "Derived strictly from live SERP snippets; no traffic or backlink estimates fabricated.",
@@ -79,7 +114,8 @@ function decodeEntities(str) {
 
 export function parseDuckDuckGoSerpHtml(html) {
   const results = [];
-  const blockRegex = /<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?(?:class="result__snippet"[^>]*>([\s\S]*?)<\/a>)?/gi;
+  const blockRegex =
+    /<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?(?:class="result__snippet"[^>]*>([\s\S]*?)<\/a>)?/gi;
   let match;
   while ((match = blockRegex.exec(html)) !== null && results.length < 8) {
     const rawHref = match[1] || "";

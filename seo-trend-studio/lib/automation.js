@@ -3,7 +3,7 @@
  */
 
 import { recordChange } from "./approvals.js";
-import { readJsonFile, writeJsonSerialized } from "./storage.js";
+import { readJsonFile, updateJsonSerialized } from "./storage.js";
 
 const AUTOMATION_FILE = "automation.json";
 
@@ -42,7 +42,12 @@ const DEFAULT_RULES = [
   },
 ];
 
-export function createAutomationService({ fetchProducts, generateSeoForProduct, gscService, crawlerService }) {
+export function createAutomationService({
+  fetchProducts,
+  generateSeoForProduct,
+  gscService,
+  crawlerService,
+}) {
   const runningRules = new Set();
 
   function loadState() {
@@ -52,8 +57,28 @@ export function createAutomationService({ fetchProducts, generateSeoForProduct, 
     });
   }
 
-  async function saveState(state) {
-    await writeJsonSerialized(AUTOMATION_FILE, state, 1);
+  async function recordRun(ruleId, ruleName, status, summary, ranAt) {
+    return updateJsonSerialized(
+      AUTOMATION_FILE,
+      state => {
+        state.rules = Array.isArray(state.rules) ? state.rules : DEFAULT_RULES;
+        state.history = Array.isArray(state.history) ? state.history : [];
+        const rule = state.rules.find(item => item.id === ruleId);
+        if (rule) rule.lastRunAt = ranAt;
+        state.history.unshift({
+          id: `run_${Date.now()}`,
+          ruleId,
+          ruleName,
+          status,
+          summary,
+          ranAt,
+        });
+        if (state.history.length > 50) state.history = state.history.slice(0, 50);
+        return state;
+      },
+      { rules: DEFAULT_RULES, history: [] },
+      1,
+    );
   }
 
   function getStatus() {
@@ -61,20 +86,29 @@ export function createAutomationService({ fetchProducts, generateSeoForProduct, 
   }
 
   async function toggleRule(ruleId, enabled) {
-    const state = loadState();
-    const rule = state.rules.find(r => r.id === ruleId);
-    if (!rule) return null;
-    rule.enabled = Boolean(enabled);
-    await saveState(state);
-    return rule;
+    let updatedRule = null;
+    await updateJsonSerialized(
+      AUTOMATION_FILE,
+      state => {
+        state.rules = Array.isArray(state.rules) ? state.rules : DEFAULT_RULES;
+        const rule = state.rules.find(item => item.id === ruleId);
+        if (rule) {
+          rule.enabled = Boolean(enabled);
+          updatedRule = rule;
+        }
+        return state;
+      },
+      { rules: DEFAULT_RULES, history: [] },
+      1,
+    );
+    return updatedRule;
   }
 
   async function runRule(ruleId, token = "") {
     if (runningRules.has(ruleId)) {
       throw new Error(`Rule "${ruleId}" is already running.`);
     }
-    const state = loadState();
-    const rule = state.rules.find(r => r.id === ruleId);
+    const rule = loadState().rules.find(r => r.id === ruleId);
     if (!rule) throw new Error("Rule not found.");
 
     runningRules.add(ruleId);
@@ -84,14 +118,19 @@ export function createAutomationService({ fetchProducts, generateSeoForProduct, 
     try {
       if (ruleId === "rule_missing_meta") {
         const products = await fetchProducts(token);
-        const missing = products.filter(p => !p.seoTitle?.trim() || !p.seoDescription?.trim()).slice(0, 3);
+        const missing = products
+          .filter(p => !p.seoTitle?.trim() || !p.seoDescription?.trim())
+          .slice(0, 3);
         for (const p of missing) {
           const gen = await generateSeoForProduct(p);
           await recordChange({
             entityId: p.id,
             entityType: "product",
             entityName: p.name,
-            previousMetadata: { seoTitle: p.seoTitle || "", seoDescription: p.seoDescription || "" },
+            previousMetadata: {
+              seoTitle: p.seoTitle || "",
+              seoDescription: p.seoDescription || "",
+            },
             newMetadata: { seoTitle: gen.seoTitle, seoDescription: gen.seoDescription },
             source: "automation:rule_missing_meta",
             approvalStatus: "pending",
@@ -106,7 +145,9 @@ export function createAutomationService({ fetchProducts, generateSeoForProduct, 
           : "GSC not connected yet (skipped).";
       } else if (ruleId === "rule_broken_links") {
         const report = crawlerService.getLatestReport();
-        const critical = (report?.issues || []).filter(i => i.severity === "critical" && !i.resolved);
+        const critical = (report?.issues || []).filter(
+          i => i.severity === "critical" && !i.resolved,
+        );
         summary = report
           ? `Latest crawl has ${critical.length} unresolved critical issue(s).`
           : "No crawl report found yet. Run Technical SEO Crawler first.";
@@ -114,30 +155,12 @@ export function createAutomationService({ fetchProducts, generateSeoForProduct, 
         summary = "Exam trend watcher checked INDIA_EXAM_HUBS.";
       }
 
-      rule.lastRunAt = new Date().toISOString();
-      state.history.unshift({
-        id: `run_${Date.now()}`,
-        ruleId,
-        ruleName: rule.name,
-        status,
-        summary,
-        ranAt: rule.lastRunAt,
-      });
-      if (state.history.length > 50) state.history = state.history.slice(0, 50);
-      await saveState(state);
-
-      return { ok: true, rule, summary };
+      const ranAt = new Date().toISOString();
+      const updated = await recordRun(ruleId, rule.name, status, summary, ranAt);
+      return { ok: true, rule: updated.rules.find(item => item.id === ruleId) || rule, summary };
     } catch (err) {
       status = "failed";
-      state.history.unshift({
-        id: `run_${Date.now()}`,
-        ruleId,
-        ruleName: rule.name,
-        status,
-        summary: err.message,
-        ranAt: new Date().toISOString(),
-      });
-      await saveState(state);
+      await recordRun(ruleId, rule.name, status, err.message, new Date().toISOString());
       throw err;
     } finally {
       runningRules.delete(ruleId);

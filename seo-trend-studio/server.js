@@ -4,13 +4,19 @@
  */
 
 import fs from "fs";
+import crypto from "crypto";
 import http from "http";
 import https from "https";
 import path from "path";
 import { fileURLToPath } from "url";
 import { generateAgentDailyReport } from "./lib/agent.js";
 import { getAnalyticsOverview } from "./lib/analytics.js";
-import { getApprovalById, listApprovals, recordChange, updateApprovalStatus } from "./lib/approvals.js";
+import {
+  getApprovalById,
+  listApprovals,
+  recordChange,
+  updateApprovalStatus,
+} from "./lib/approvals.js";
 import { createAutomationService } from "./lib/automation.js";
 import { createBulkBlogQueueService } from "./lib/bulkBlogQueue.js";
 import { createBulkQueueService } from "./lib/bulkQueue.js";
@@ -22,6 +28,12 @@ import {
   removeCompetitorDomain,
 } from "./lib/competitor.js";
 import { createCrawlerService } from "./lib/crawler.js";
+import {
+  disconnectGoogleOAuth,
+  exchangeOAuthCode,
+  getGoogleOAuthStatus,
+  getOAuthConsentUrl,
+} from "./lib/googleAuth.js";
 import { createGscService } from "./lib/gsc.js";
 import { requestWithRetry } from "./lib/httpClient.js";
 import { auditProductImages } from "./lib/imageSeo.js";
@@ -48,8 +60,13 @@ import {
   refreshKeywordRank,
   removeTrackedKeyword,
 } from "./lib/rankTracker.js";
-import { assertSafeExternalUrl, checkRateLimit, getAllowedCorsOrigin, logEvent } from "./lib/security.js";
-import { createDataBackup, listDataBackups } from "./lib/storage.js";
+import {
+  assertSafeExternalUrl,
+  checkRateLimit,
+  getAllowedCorsOrigin,
+  logEvent,
+} from "./lib/security.js";
+import { createDataBackup, listDataBackups, restoreDataBackup } from "./lib/storage.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -73,10 +90,7 @@ function loadRootEnv() {
     if (eqIndex === -1) continue;
     const key = line.slice(0, eqIndex).trim();
     let val = line.slice(eqIndex + 1).trim();
-    if (
-      (val.startsWith('"') && val.endsWith('"')) ||
-      (val.startsWith("'") && val.endsWith("'"))
-    ) {
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
       val = val.slice(1, -1);
     }
     if (!process.env[key]) {
@@ -88,10 +102,17 @@ function loadRootEnv() {
 loadRootEnv();
 
 const PORT = parseInt(process.env.SEO_STUDIO_PORT || "9010", 10);
+const HOST = process.env.SEO_STUDIO_HOST || "127.0.0.1";
+const SESSION_COOKIE = "seo_studio_session";
+const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
+const AUTH_SESSIONS = new Map();
 const SALEOR_API_URL = process.env.API_URL || "http://localhost:8000/graphql/";
 const STOREFRONT_URL = (process.env.STOREFRONT_URL || "https://easytopick.in").replace(/\/+$/, "");
+const STOREFRONT_CHANNEL = (process.env.STOREFRONT_CHANNEL || "india").replace(/^\/+|\/+$/g, "");
+const STOREFRONT_CHANNEL_BASE = STOREFRONT_CHANNEL ? `${STOREFRONT_URL}/${STOREFRONT_CHANNEL}` : STOREFRONT_URL;
 const gscService = createGscService({ rootDir: ROOT_DIR, storefrontUrl: STOREFRONT_URL });
 const crawlerService = createCrawlerService({ storefrontUrl: STOREFRONT_URL });
+const CRAWL_JOBS = new Map();
 
 // ---------------------------------------------------------------------------
 // HTTP Helpers
@@ -99,12 +120,109 @@ const crawlerService = createCrawlerService({ storefrontUrl: STOREFRONT_URL });
 function sendJson(res, statusCode, payload, corsOrigin = `http://localhost:${PORT}`) {
   res.writeHead(statusCode, {
     "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
     "Access-Control-Allow-Origin": corsOrigin,
     "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    "Access-Control-Allow-Credentials": "true",
     "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
   });
   res.end(JSON.stringify(payload));
+}
+
+function getJwtExpiresAt(token) {
+  try {
+    const part = String(token || "").split(".")[1];
+    if (!part) return 0;
+    const normalized = part.replace(/-/g, "+").replace(/_/g, "/");
+    return Number(JSON.parse(Buffer.from(normalized, "base64").toString("utf8")).exp || 0) * 1000;
+  } catch {
+    return 0;
+  }
+}
+
+function createAuthSession(token, user, refreshToken, req, res) {
+  if (AUTH_SESSIONS.size > 1000) {
+    for (const [key, session] of AUTH_SESSIONS)
+      if (Date.now() > session.expiresAt) AUTH_SESSIONS.delete(key);
+  }
+  const id = crypto.randomBytes(32).toString("hex");
+  AUTH_SESSIONS.set(id, {
+    token,
+    user,
+    refreshToken: refreshToken || "",
+    tokenExpiresAt: getJwtExpiresAt(token),
+    expiresAt: Date.now() + SESSION_TTL_MS,
+    refreshPromise: null,
+  });
+  const secure = Boolean(
+    req.socket?.encrypted ||
+      (process.env.SEO_STUDIO_TRUST_PROXY === "true" &&
+        req.headers["x-forwarded-proto"] === "https"),
+  );
+  res.setHeader(
+    "Set-Cookie",
+    `${SESSION_COOKIE}=${id}; HttpOnly; SameSite=Strict; Path=/api; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${secure ? "; Secure" : ""}`,
+  );
+}
+
+async function getAuthenticatedToken(req) {
+  const cookie = String(req.headers.cookie || "")
+    .split(";")
+    .map(value => value.trim())
+    .find(value => value.startsWith(`${SESSION_COOKIE}=`));
+  const sessionId = cookie?.slice(SESSION_COOKIE.length + 1);
+  const session = sessionId ? AUTH_SESSIONS.get(sessionId) : null;
+  if (session && Date.now() <= session.expiresAt) {
+    if (session.tokenExpiresAt && Date.now() > session.tokenExpiresAt - 60000) {
+      if (!session.refreshToken)
+        throw new Error("Saleor session expired. Reconnect Saleor to continue.");
+      if (!session.refreshPromise) {
+        session.refreshPromise = (async () => {
+          const data = await saleorGraphQL(
+            `mutation SeoStudioRefreshToken($refreshToken: String!) {
+              tokenRefresh(refreshToken: $refreshToken) { token errors { message code } }
+            }`,
+            { refreshToken: session.refreshToken },
+          );
+          const refresh = data?.tokenRefresh;
+          if (refresh?.errors?.length || !refresh?.token)
+            throw new Error(
+              refresh?.errors?.map(error => error.message).join("; ") ||
+                "Saleor token refresh failed.",
+            );
+          session.token = refresh.token;
+          session.tokenExpiresAt = getJwtExpiresAt(refresh.token);
+        })().finally(() => {
+          session.refreshPromise = null;
+        });
+      }
+      try {
+        await session.refreshPromise;
+      } catch {
+        throw new Error("Saleor session expired. Reconnect Saleor to continue.");
+      }
+    }
+    return `Bearer ${session.token}`;
+  }
+  if (sessionId) AUTH_SESSIONS.delete(sessionId);
+  return req.headers.authorization || "";
+}
+
+function clearAuthSession(req, res) {
+  const cookie = String(req.headers.cookie || "")
+    .split(";")
+    .map(value => value.trim())
+    .find(value => value.startsWith(`${SESSION_COOKIE}=`));
+  const sessionId = cookie?.slice(SESSION_COOKIE.length + 1);
+  if (sessionId) AUTH_SESSIONS.delete(sessionId);
+  res.setHeader(
+    "Set-Cookie",
+    `${SESSION_COOKIE}=; HttpOnly; SameSite=Strict; Path=/api; Max-Age=0`,
+  );
 }
 
 function readJsonBody(req) {
@@ -162,9 +280,42 @@ async function saleorGraphQL(query, variables = {}, token = "") {
   return parsed.data;
 }
 
-function uploadBlogMediaToSaleor({ fileBuffer, filename = "blog-cover.png", mimeType = "image/png", folder = "blogs", token = "" }) {
+async function fetchProductSnapshot(productId, token) {
+  const data = await saleorGraphQL(
+    `query SeoStudioProductSnapshot($id: ID!) {
+      products(first: 1, filter: { ids: [$id] }) {
+        edges { node { id name slug seoTitle seoDescription description metadata { key value } } }
+      }
+    }`,
+    { id: productId },
+    token,
+  );
+  const product = data?.products?.edges?.[0]?.node;
+  if (!product) return null;
+  const meta = Object.fromEntries((product.metadata || []).map(item => [item.key, item.value]));
+  return {
+    product,
+    metadata: {
+      seoTitle: product.seoTitle || "",
+      seoDescription: product.seoDescription || "",
+      description: product.description || "",
+      seo_keywords: meta.seo_keywords ?? "[]",
+      exam_tags: meta.exam_tags ?? "[]",
+      faqs: meta.faqs ?? "[]",
+    },
+  };
+}
+
+function uploadBlogMediaToSaleor({
+  fileBuffer,
+  filename = "blog-cover.png",
+  mimeType = "image/png",
+  folder = "blogs",
+  token = "",
+}) {
   return new Promise((resolve, reject) => {
-    const ext = (String(filename).split(".").pop() || "png").replace(/[^a-z0-9]/gi, "").slice(0, 5) || "png";
+    const ext =
+      (String(filename).split(".").pop() || "png").replace(/[^a-z0-9]/gi, "").slice(0, 5) || "png";
     const safeFilename = `blog-${Date.now().toString().slice(-6)}.${ext}`;
     const parsedUrl = new URL(SALEOR_API_URL);
     const isHttps = parsedUrl.protocol === "https:";
@@ -181,7 +332,7 @@ function uploadBlogMediaToSaleor({ fileBuffer, filename = "blog-cover.png", mime
       }`,
       variables: { file: null, folder },
     });
-    const map = JSON.stringify({ "0": ["variables.file"] });
+    const map = JSON.stringify({ 0: ["variables.file"] });
 
     const part1 = Buffer.from(
       `--${boundary}\r\nContent-Disposition: form-data; name="operations"\r\n\r\n${operations}\r\n` +
@@ -254,7 +405,9 @@ function buildBrandedSvgCover({ title, keyword }) {
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
 
-  const words = String(title || "EasyToPick Book Guide").trim().split(/\s+/);
+  const words = String(title || "EasyToPick Book Guide")
+    .trim()
+    .split(/\s+/);
   const lines = [];
   let cur = "";
   for (const w of words) {
@@ -389,13 +542,17 @@ async function publishBlogPostToSaleor({
         const editorial = authors.find(a => /easytopick\s+editorial/i.test(a.displayName || ""));
         resolvedAuthorId = editorial?.id || authors[0]?.id;
       }
-      if (!resolvedCategoryId) resolvedCategoryId = metaDefaults?.blogCategories?.edges?.[0]?.node?.id;
+      if (!resolvedCategoryId)
+        resolvedCategoryId = metaDefaults?.blogCategories?.edges?.[0]?.node?.id;
     } catch {
       // ignore
     }
   }
 
-  const wordCount = contentHtml.replace(/<[^>]+>/g, " ").trim().split(/\s+/).length;
+  const wordCount = contentHtml
+    .replace(/<[^>]+>/g, " ")
+    .trim()
+    .split(/\s+/).length;
   const readingTimeMinutes = Math.max(1, Math.round(wordCount / 200));
 
   const cleanBooks = Array.isArray(recommendedBooks)
@@ -470,7 +627,9 @@ async function publishBlogPostToSaleor({
   }
 
   if (createData.blogPostCreate.errors?.length) {
-    throw new Error(createData.blogPostCreate.errors.map(e => `${e.field}: ${e.message}`).join("; "));
+    throw new Error(
+      createData.blogPostCreate.errors.map(e => `${e.field}: ${e.message}`).join("; "),
+    );
   }
 
   let post = createData.blogPostCreate.post;
@@ -545,7 +704,7 @@ async function publishBlogPostToSaleor({
   return {
     success: true,
     post,
-    previewUrl: `${STOREFRONT_URL}/blogs/${post.slug}`,
+    previewUrl: `${STOREFRONT_CHANNEL_BASE}/blogs/${post.slug}`,
   };
 }
 
@@ -637,11 +796,22 @@ async function generateAiBlogCover({ title, keyword }) {
 // Text & Truncation Helpers (Word-safe, no mid-word chopping)
 // ---------------------------------------------------------------------------
 function smartTruncate(str, maxLen) {
-  const clean = String(str || "").replace(/\s+/g, " ").trim();
+  const clean = String(str || "")
+    .replace(/\s+/g, " ")
+    .trim();
   if (clean.length <= maxLen) return clean;
   const sliced = clean.slice(0, maxLen);
   const lastSpace = sliced.lastIndexOf(" ");
   return (lastSpace > Math.floor(maxLen * 0.6) ? sliced.slice(0, lastSpace) : sliced).trim();
+}
+
+function escapeHtmlText(value) {
+  return String(value || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 function slugify(str) {
@@ -664,8 +834,10 @@ async function fetchGoogleBookInfo(query) {
   const data = JSON.parse(res.body);
   return (data.items || []).map(item => {
     const info = item.volumeInfo || {};
-    const isbn13 = (info.industryIdentifiers || []).find(i => i.type === "ISBN_13")?.identifier || "";
-    const isbn10 = (info.industryIdentifiers || []).find(i => i.type === "ISBN_10")?.identifier || "";
+    const isbn13 =
+      (info.industryIdentifiers || []).find(i => i.type === "ISBN_13")?.identifier || "";
+    const isbn10 =
+      (info.industryIdentifiers || []).find(i => i.type === "ISBN_10")?.identifier || "";
     return {
       title: info.title || "",
       authors: (info.authors || []).join(", "),
@@ -889,7 +1061,8 @@ Include 3 to 4 FAQs and 3 blog ideas.`;
 
 function buildFallbackGeneration({ bookTitle, author, edition, category, price, keywords, slug }) {
   const cleanTitle = bookTitle.trim();
-  const topKeywords = keywords.length > 0 ? keywords : [`${cleanTitle} book`, `${cleanTitle} price in India`];
+  const topKeywords =
+    keywords.length > 0 ? keywords : [`${cleanTitle} book`, `${cleanTitle} price in India`];
   const priceText = price ? `at ₹${price}` : "at Best Price";
   const editionText = edition || "Latest Edition";
 
@@ -1080,19 +1253,33 @@ Return ONLY valid JSON:
     return {
       source: "fallback",
       aiWarning: err.message,
-      buyerKeywords: [`${bookTitle} price in india`, `buy ${bookTitle} online`, `${bookTitle} latest edition`],
+      buyerKeywords: [
+        `${bookTitle} price in india`,
+        `buy ${bookTitle} online`,
+        `${bookTitle} latest edition`,
+      ],
       hindiHinglishKeywords: [`${bookTitle} hindi medium`, `${bookTitle} book kaisi hai`],
       examAngles: [`best book for ${bookTitle}`, `${bookTitle} 2026 edition`],
-      quickWinQuestions: [`Is ${bookTitle} good for beginners?`, `What is the latest edition of ${bookTitle}?`],
+      quickWinQuestions: [
+        `Is ${bookTitle} good for beginners?`,
+        `What is the latest edition of ${bookTitle}?`,
+      ],
     };
   }
 
   return {
     source: "fallback",
-    buyerKeywords: [`${bookTitle} price in india`, `buy ${bookTitle} online`, `${bookTitle} latest edition`],
+    buyerKeywords: [
+      `${bookTitle} price in india`,
+      `buy ${bookTitle} online`,
+      `${bookTitle} latest edition`,
+    ],
     hindiHinglishKeywords: [`${bookTitle} hindi medium`, `${bookTitle} book kaisi hai`],
     examAngles: [`best book for ${bookTitle}`, `${bookTitle} 2026 edition`],
-    quickWinQuestions: [`Is ${bookTitle} good for beginners?`, `What is the latest edition of ${bookTitle}?`],
+    quickWinQuestions: [
+      `Is ${bookTitle} good for beginners?`,
+      `What is the latest edition of ${bookTitle}?`,
+    ],
   };
 }
 
@@ -1155,10 +1342,22 @@ async function generateWithAI(payload) {
 // ---------------------------------------------------------------------------
 // Blog Article Generator (Full HTML + SEO + FAQs)
 // ---------------------------------------------------------------------------
-function buildFallbackBlogArticle({ title, targetKeyword, outline = [], bookTitle = "", productSlug = "" }) {
+function buildFallbackBlogArticle({
+  title,
+  targetKeyword,
+  outline = [],
+  bookTitle = "",
+  productSlug = "",
+}) {
   const cleanTitle = title.trim();
   const kw = targetKeyword || bookTitle || cleanTitle;
-  const productHref = productSlug ? `/products/${productSlug}` : `/search?q=${encodeURIComponent(kw)}`;
+  const safeKeyword = escapeHtmlText(kw);
+  const safeBookTitle = escapeHtmlText(bookTitle || kw);
+  const productHref = escapeHtmlText(
+    productSlug
+      ? `/products/${encodeURIComponent(productSlug)}`
+      : `/search?q=${encodeURIComponent(kw)}`,
+  );
 
   const sections = (
     outline.length > 0
@@ -1169,16 +1368,22 @@ function buildFallbackBlogArticle({ title, targetKeyword, outline = [], bookTitl
           "How to Choose the Right Book & Avoid Fake Copies",
           "Where to Buy Online in India at Best Price",
         ]
-  ).map(h => h.replace(/^H[23]:\s*/i, "").trim());
+  ).map(h =>
+    escapeHtmlText(
+      String(h)
+        .replace(/^H[23]:\s*/i, "")
+        .trim(),
+    ),
+  );
 
   const contentHtml = [
-    `<p>If you are searching for <strong>${kw}</strong> in India, choosing the right and authentic edition can save both time and money. In this complete guide on <strong>EasyToPick.in</strong>, we cover everything readers and exam aspirants need to know before ordering.</p>`,
+    `<p>If you are searching for <strong>${safeKeyword}</strong> in India, choosing the right and authentic edition can save both time and money. In this complete guide on <strong>EasyToPick.in</strong>, we cover everything readers and exam aspirants need to know before ordering.</p>`,
     ...sections.map(
       (heading, idx) =>
         `<h2>${heading}</h2>\n<p>${
           idx === sections.length - 1
-            ? `You can order the genuine edition of <strong>${bookTitle || kw}</strong> directly on <a href="${productHref}">EasyToPick.in</a> with pan-India delivery and Cash on Delivery (COD) support.`
-            : `When evaluating <strong>${kw}</strong>, pay close attention to the latest syllabus updates, binding quality, and publisher authenticity. Indian students and readers consistently prefer verified editions for better clarity and accuracy.`
+            ? `You can order the genuine edition of <strong>${safeBookTitle}</strong> directly on <a href="${productHref}">EasyToPick.in</a> with pan-India delivery and Cash on Delivery (COD) support.`
+            : `When evaluating <strong>${safeKeyword}</strong>, pay close attention to the latest syllabus updates, binding quality, and publisher authenticity. Indian students and readers consistently prefer verified editions for better clarity and accuracy.`
         }</p>`,
     ),
     `<ul>\n  <li>100% genuine publisher-sourced books</li>\n  <li>Fast doorstep shipping across India</li>\n  <li>Verified pricing &amp; easy checkout on <a href="${productHref}">EasyToPick.in</a></li>\n</ul>`,
@@ -1295,17 +1500,37 @@ const MIME_TYPES = {
 };
 
 function serveStaticFile(reqPath, res) {
-  const safePath = path.normalize(reqPath === "/" ? "/index.html" : reqPath).replace(/^(\.\.[/\\])+/, "");
-  const fullPath = path.join(PUBLIC_DIR, safePath);
+  let decodedPath;
+  try {
+    decodedPath = decodeURIComponent(reqPath === "/" ? "/index.html" : reqPath);
+  } catch {
+    decodedPath = "";
+  }
+  const fullPath = path.resolve(PUBLIC_DIR, `.${decodedPath.replace(/[\\/]+/g, path.sep)}`);
+  const relativePath = path.relative(PUBLIC_DIR, fullPath);
 
-  if (!fullPath.startsWith(PUBLIC_DIR) || !fs.existsSync(fullPath)) {
+  if (
+    !decodedPath ||
+    relativePath.startsWith("..") ||
+    path.isAbsolute(relativePath) ||
+    !fs.existsSync(fullPath) ||
+    !fs.statSync(fullPath).isFile()
+  ) {
     res.writeHead(404, { "Content-Type": "text/plain" });
     res.end("Not Found");
     return;
   }
 
   const ext = path.extname(fullPath).toLowerCase();
-  res.writeHead(200, { "Content-Type": MIME_TYPES[ext] || "application/octet-stream" });
+  res.writeHead(200, {
+    "Content-Type": MIME_TYPES[ext] || "application/octet-stream",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    "Content-Security-Policy":
+      "default-src 'self'; object-src 'none'; img-src 'self' data: https:; connect-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+  });
   fs.createReadStream(fullPath).pipe(res);
 }
 
@@ -1325,6 +1550,7 @@ const bulkQueueService = createBulkQueueService({
               seoTitle
               seoDescription
               description
+              metadata { key value }
               category { name }
               attributes { attribute { name slug } values { name } }
               defaultVariant { pricing { price { gross { amount } } } }
@@ -1335,7 +1561,10 @@ const bulkQueueService = createBulkQueueService({
       { ids: productIds },
       token,
     );
-    return (data?.products?.edges || []).map(e => e.node);
+    return (data?.products?.edges || []).map(e => ({
+      ...e.node,
+      metaMap: Object.fromEntries((e.node.metadata || []).map(item => [item.key, item.value])),
+    }));
   },
   generateSeoForProduct: async product => {
     const price = product.defaultVariant?.pricing?.price?.gross?.amount;
@@ -1348,6 +1577,19 @@ const bulkQueueService = createBulkQueueService({
     });
   },
   publishProduct: async (payload, token) => {
+    const snapshot = await fetchProductSnapshot(payload.productId, token);
+    if (!snapshot) throw new Error("Product not found in Saleor.");
+    if (
+      payload.previousMetadata &&
+      ((payload.previousMetadata.seoTitle != null &&
+        payload.previousMetadata.seoTitle !== snapshot.metadata.seoTitle) ||
+        (payload.previousMetadata.seoDescription != null &&
+          payload.previousMetadata.seoDescription !== snapshot.metadata.seoDescription))
+    ) {
+      throw new Error(
+        "Product SEO changed after this bulk draft was generated. Refresh the product before publishing.",
+      );
+    }
     const input = {
       seo: { title: payload.seoTitle || "", description: payload.seoDescription || "" },
       ...(payload.description ? { description: toEditorJsDescription(payload.description) } : {}),
@@ -1365,22 +1607,65 @@ const bulkQueueService = createBulkQueueService({
     if (updateData.productUpdate.errors?.length) {
       throw new Error(updateData.productUpdate.errors[0].message);
     }
-    await saleorGraphQL(
-      `mutation BulkUpdateMetadata($id: ID!, $input: [MetadataInput!]!) {
-        updateMetadata(id: $id, input: $input) {
-          errors { field message }
-        }
-      }`,
-      {
-        id: payload.productId,
-        input: [
-          { key: "seo_keywords", value: JSON.stringify(payload.seoKeywords || []) },
-          { key: "exam_tags", value: JSON.stringify(payload.examTags || []) },
-          { key: "faqs", value: JSON.stringify(payload.faqs || []) },
-        ],
-      },
-      token,
-    );
+    const newMetadata = {
+      seoTitle: payload.seoTitle || "",
+      seoDescription: payload.seoDescription || "",
+      seoKeywords: payload.seoKeywords || [],
+      examTags: payload.examTags || [],
+      faqs: payload.faqs || [],
+    };
+    const recordPartial = async error =>
+      recordChange({
+        entityId: payload.productId,
+        entityType: "product",
+        entityName: snapshot.product.name || payload.productId,
+        previousMetadata: snapshot.metadata,
+        newMetadata,
+        source: "bulk-ai",
+        actor: "authenticated Saleor session",
+        provenance: payload.provenance || null,
+        approvalStatus: "approved",
+        publishingStatus: "partial",
+        error,
+      });
+    let metadataResult;
+    try {
+      metadataResult = await saleorGraphQL(
+        `mutation BulkUpdateMetadata($id: ID!, $input: [MetadataInput!]!) {
+          updateMetadata(id: $id, input: $input) { errors { field message } }
+        }`,
+        {
+          id: payload.productId,
+          input: [
+            { key: "seo_keywords", value: JSON.stringify(newMetadata.seoKeywords) },
+            { key: "exam_tags", value: JSON.stringify(newMetadata.examTags) },
+            { key: "faqs", value: JSON.stringify(newMetadata.faqs) },
+          ],
+        },
+        token,
+      );
+    } catch (error) {
+      await recordPartial(error.message);
+      throw error;
+    }
+    const metadataErrors = metadataResult?.updateMetadata?.errors || [];
+    if (metadataErrors.length) {
+      const error = metadataErrors.map(item => item.message).join("; ");
+      await recordPartial(error);
+      throw new Error(`SEO fields changed, but metadata publishing failed: ${error}`);
+    }
+    await recordChange({
+      entityId: payload.productId,
+      entityType: "product",
+      entityName: snapshot.product.name || payload.productId,
+      previousMetadata: snapshot.metadata,
+      newMetadata,
+      source: "bulk-ai",
+      actor: "authenticated Saleor session",
+      provenance: payload.provenance || null,
+      approvalStatus: "approved",
+      publishingStatus: "published",
+    });
   },
 });
 
@@ -1393,7 +1678,8 @@ const automationService = createAutomationService({
     );
     return (data?.products?.edges || []).map(e => e.node);
   },
-  generateSeoForProduct: async p => generateWithAI({ bookTitle: p.name, slug: p.slug, keywords: [p.name] }),
+  generateSeoForProduct: async p =>
+    generateWithAI({ bookTitle: p.name, slug: p.slug, keywords: [p.name] }),
   gscService,
   crawlerService,
 });
@@ -1443,11 +1729,16 @@ const bulkBlogQueueService = createBulkBlogQueueService({
 const server = http.createServer(async (req, res) => {
   const corsOrigin = getAllowedCorsOrigin(req.headers.origin, PORT);
 
+  if (req.headers.origin && req.headers.origin !== corsOrigin) {
+    return sendJson(res, 403, { error: "Origin is not allowed." }, corsOrigin);
+  }
+
   if (req.method === "OPTIONS") {
     res.writeHead(204, {
       "Access-Control-Allow-Origin": corsOrigin,
       "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type, Authorization",
+      "Access-Control-Allow-Credentials": "true",
     });
     res.end();
     return;
@@ -1460,7 +1751,12 @@ const server = http.createServer(async (req, res) => {
     const clientIp = req.socket?.remoteAddress || "local";
     const rl = checkRateLimit(clientIp, 180, 60000);
     if (!rl.allowed) {
-      return sendJson(res, 429, { error: "Rate limit exceeded. Please wait a moment." }, corsOrigin);
+      return sendJson(
+        res,
+        429,
+        { error: "Rate limit exceeded. Please wait a moment." },
+        corsOrigin,
+      );
     }
   }
 
@@ -1471,13 +1767,40 @@ const server = http.createServer(async (req, res) => {
         ok: true,
         saleorApiUrl: SALEOR_API_URL,
         storefrontUrl: STOREFRONT_URL,
-        hasStaffEnvCredentials: Boolean(process.env.SALEOR_STAFF_EMAIL && process.env.SALEOR_STAFF_PASSWORD),
+        storefrontChannelBase: STOREFRONT_CHANNEL_BASE,
+        hasStaffEnvCredentials: Boolean(
+          process.env.SALEOR_STAFF_EMAIL && process.env.SALEOR_STAFF_PASSWORD,
+        ),
         hasGeminiKey: Boolean(process.env.GEMINI_API_KEY),
         geminiModel: process.env.GEMINI_MODEL || "gemini-3.5-flash-lite",
         hasOpenAiKey: Boolean(process.env.OPENAI_API_KEY),
         hasSerpApiKey: Boolean(process.env.SERPAPI_KEY),
         hasStorefrontSearchAnalytics: Boolean(process.env.STOREFRONT_SEARCH_ANALYTICS_URL),
       });
+    }
+
+    if (pathname === "/api/auth/session" && req.method === "GET") {
+      const sessionCookie = String(req.headers.cookie || "")
+        .split(";")
+        .map(value => value.trim())
+        .find(value => value.startsWith(`${SESSION_COOKIE}=`));
+      const sessionId = sessionCookie?.slice(SESSION_COOKIE.length + 1);
+      const session = sessionId ? AUTH_SESSIONS.get(sessionId) : null;
+      let authenticated = false;
+      if (session && Date.now() <= session.expiresAt) {
+        try {
+          authenticated = Boolean(await getAuthenticatedToken(req));
+        } catch {
+          clearAuthSession(req, res);
+        }
+      }
+      if (sessionId && !authenticated) AUTH_SESSIONS.delete(sessionId);
+      return sendJson(res, 200, { authenticated, user: authenticated ? session.user : null });
+    }
+
+    if (pathname === "/api/auth/logout" && req.method === "POST") {
+      clearAuthSession(req, res);
+      return sendJson(res, 200, { ok: true });
     }
 
     // 2. Saleor Login (tokenCreate)
@@ -1507,15 +1830,31 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 401, { error: result.errors.map(e => e.message).join("; ") });
       }
 
-      return sendJson(res, 200, {
-        token: result.token,
-        user: result.user,
-      });
+      createAuthSession(result.token, result.user, result.refreshToken, req, res);
+      return sendJson(res, 200, { authenticated: true, user: result.user });
+    }
+
+    if (pathname === "/api/auth/token" && req.method === "POST") {
+      const body = await readJsonBody(req);
+      const token = String(body.token || "")
+        .replace(/^Bearer\s+/i, "")
+        .trim();
+      if (!token || token.length > 12000)
+        return sendJson(res, 400, { error: "A valid Saleor JWT token is required." });
+      const data = await saleorGraphQL(
+        `query SeoStudioCurrentUser { me { id email firstName lastName } }`,
+        {},
+        `Bearer ${token}`,
+      );
+      if (!data?.me?.id)
+        return sendJson(res, 401, { error: "Saleor did not return an authenticated user." });
+      createAuthSession(token, data.me, "", req, res);
+      return sendJson(res, 200, { authenticated: true, user: data.me });
     }
 
     // 3. Fetch Saleor Products
     if (pathname === "/api/products" && req.method === "GET") {
-      const token = req.headers.authorization || "";
+      const token = await getAuthenticatedToken(req);
       const search = reqUrl.searchParams.get("search") || "";
       const first = Math.min(parseInt(reqUrl.searchParams.get("first") || "50", 10), 100);
 
@@ -1565,13 +1904,16 @@ const server = http.createServer(async (req, res) => {
 
     // 4. Publish SEO & Metadata to Saleor Product
     if (pathname === "/api/products/publish" && req.method === "POST") {
-      const token = req.headers.authorization || "";
+      const token = await getAuthenticatedToken(req);
       const body = await readJsonBody(req);
-      const { productId, seoTitle, seoDescription, description, seoKeywords, examTags, faqs } = body;
+      const { productId, seoTitle, seoDescription, description, seoKeywords, examTags, faqs } =
+        body;
 
       if (!productId) {
         return sendJson(res, 400, { error: "productId is required." });
       }
+      const snapshot = await fetchProductSnapshot(productId, token);
+      if (!snapshot) return sendJson(res, 404, { error: "Product not found in Saleor." });
 
       const input = {
         seo: {
@@ -1606,23 +1948,42 @@ const server = http.createServer(async (req, res) => {
         { key: "exam_tags", value: JSON.stringify(examTags || []) },
         { key: "faqs", value: JSON.stringify(faqs || []) },
       ];
-
-      const metaDataRes = await saleorGraphQL(
-        `mutation SeoStudioUpdateMetadata($id: ID!, $input: [MetadataInput!]!) {
-          updateMetadata(id: $id, input: $input) {
-            item {
-              metadata { key value }
-            }
-            errors { field message code }
-          }
-        }`,
-        { id: productId, input: metadataInput },
-        token,
-      );
-
-      if (metaDataRes.updateMetadata.errors?.length) {
+      const newMetadata = { seoTitle, seoDescription, description, seoKeywords, examTags, faqs };
+      const recordPartialPublish = error =>
+        recordChange({
+          entityId: productId,
+          entityType: "product",
+          entityName: snapshot.product.name || productId,
+          previousMetadata: snapshot.metadata,
+          newMetadata,
+          actor: "authenticated Saleor session",
+          provenance: body.provenance || null,
+          source: body.source || "pdp-studio",
+          approvalStatus: "approved",
+          publishingStatus: "partial",
+          error,
+        });
+      let metaDataRes;
+      try {
+        metaDataRes = await saleorGraphQL(
+          `mutation SeoStudioUpdateMetadata($id: ID!, $input: [MetadataInput!]!) {
+            updateMetadata(id: $id, input: $input) { item { metadata { key value } } errors { field message code } }
+          }`,
+          { id: productId, input: metadataInput },
+          token,
+        );
+      } catch (error) {
+        await recordPartialPublish(error.message);
+        return sendJson(res, 502, {
+          error: `SEO fields changed, but metadata publishing failed: ${error.message}`,
+        });
+      }
+      const metadataErrors = metaDataRes?.updateMetadata?.errors || [];
+      if (metadataErrors.length) {
+        const failureMessage = metadataErrors.map(e => `${e.field}: ${e.message}`).join("; ");
+        await recordPartialPublish(failureMessage);
         return sendJson(res, 400, {
-          error: metaDataRes.updateMetadata.errors.map(e => `${e.field}: ${e.message}`).join("; "),
+          error: `SEO fields changed, but metadata publishing failed: ${failureMessage}`,
         });
       }
 
@@ -1630,9 +1991,11 @@ const server = http.createServer(async (req, res) => {
       await recordChange({
         entityId: productId,
         entityType: "product",
-        entityName: updateData.productUpdate.product?.name || productId,
-        previousMetadata: body.previousMetadata || {},
-        newMetadata: { seoTitle, seoDescription, description, seoKeywords, examTags, faqs },
+        entityName: snapshot.product.name || productId,
+        previousMetadata: snapshot.metadata,
+        newMetadata,
+        actor: "authenticated Saleor session",
+        provenance: body.provenance || null,
         source: body.source || "pdp-studio",
         approvalStatus: "approved",
         publishingStatus: "published",
@@ -1688,11 +2051,60 @@ const server = http.createServer(async (req, res) => {
         edition: body.edition || "",
         category: body.category || "",
         price: body.price || "",
+        isbn: body.isbn || "",
+        pages: body.pages || "",
+        publisher: body.publisher || "",
+        language: body.language || "",
+        intent: body.intent || "transactional",
         slug: body.slug || "",
         keywords: Array.isArray(body.keywords) ? body.keywords : [],
         competitors: Array.isArray(body.competitors) ? body.competitors : [],
       });
-      return sendJson(res, 200, generated);
+      const validation = validateGeneratedPdp(generated);
+      const inputFieldsProvided = [
+        "bookTitle",
+        "author",
+        "edition",
+        "category",
+        "price",
+        "isbn",
+        "pages",
+        "publisher",
+        "language",
+        "keywords",
+      ].filter(field =>
+        Array.isArray(body[field])
+          ? body[field].length > 0
+          : String(body[field] || "").trim().length > 0,
+      );
+      const fieldSources = Object.fromEntries(
+        Object.entries(body.fieldSources || {})
+          .filter(
+            ([field, source]) =>
+              [
+                "bookTitle",
+                "author",
+                "edition",
+                "isbn",
+                "publisher",
+                "price",
+                "description",
+              ].includes(field) && typeof source === "string",
+          )
+          .map(([field, source]) => [field, source.slice(0, 120)]),
+      );
+      return sendJson(res, 200, {
+        ...generated,
+        validation,
+        provenance: {
+          provider: generated.source || "unknown",
+          promptVersion: "pdp-india-v2",
+          generatedAt: new Date().toISOString(),
+          inputFieldsProvided,
+          fieldSources,
+          inputDataWasIndependentlyVerified: false,
+        },
+      });
     }
 
     // 8b. AI Keyword Clusters (Gemini)
@@ -1719,7 +2131,7 @@ const server = http.createServer(async (req, res) => {
 
     // 11. Blog Studio: Fetch Categories, Authors & Recent Posts from Saleor
     if (pathname === "/api/blogs/meta" && req.method === "GET") {
-      const token = req.headers.authorization || "";
+      const token = await getAuthenticatedToken(req);
       const data = await saleorGraphQL(
         `query SeoStudioBlogMeta {
           blogCategories(first: 50) {
@@ -1757,12 +2169,31 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       if (!body.title) return sendJson(res, 400, { error: "title is required." });
       const article = await generateFullBlogArticle(body);
-      return sendJson(res, 200, article);
+      return sendJson(res, 200, {
+        ...article,
+        provenance: {
+          provider: article.source || "unknown",
+          promptVersion: "blog-india-v1",
+          generatedAt: new Date().toISOString(),
+          inputFieldsProvided: [
+            "title",
+            "targetKeyword",
+            "bookTitle",
+            "productSlug",
+            "outline",
+          ].filter(field =>
+            Array.isArray(body[field])
+              ? body[field].length > 0
+              : String(body[field] || "").trim().length > 0,
+          ),
+          inputDataWasIndependentlyVerified: false,
+        },
+      });
     }
 
     // 13. Blog Studio: Upload Featured Image to Saleor
     if (pathname === "/api/blogs/upload-image" && req.method === "POST") {
-      const token = req.headers.authorization || "";
+      const token = await getAuthenticatedToken(req);
       const body = await readJsonBody(req);
       const { dataUrl, filename = "blog-cover.png" } = body;
       if (!dataUrl || !String(dataUrl).includes("base64,")) {
@@ -1784,7 +2215,7 @@ const server = http.createServer(async (req, res) => {
 
     // 13b. Blog Studio: Generate AI Featured Image (Preview first; upload only when autoUpload=true)
     if (pathname === "/api/blogs/generate-image" && req.method === "POST") {
-      const token = req.headers.authorization || "";
+      const token = await getAuthenticatedToken(req);
       const body = await readJsonBody(req);
       const { title, targetKeyword, autoUpload = false } = body;
       if (!title) return sendJson(res, 400, { error: "title is required." }, corsOrigin);
@@ -1845,7 +2276,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === "/api/blogs/upload-local-cover" && req.method === "POST") {
-      const token = req.headers.authorization || "";
+      const token = await getAuthenticatedToken(req);
       const body = await readJsonBody(req);
       const uploaded = await uploadLocalCoverFile(body.filename, token);
       return sendJson(res, 200, { success: true, ...uploaded }, corsOrigin);
@@ -1853,7 +2284,7 @@ const server = http.createServer(async (req, res) => {
 
     // 13b-3. Bulk Blog Generator & Schedule Queue
     if (pathname === "/api/blogs/bulk/start" && req.method === "POST") {
-      const token = req.headers.authorization || "";
+      const token = await getAuthenticatedToken(req);
       const body = await readJsonBody(req);
       const resData = await bulkBlogQueueService.startJob({
         topics: body.topics || [],
@@ -1873,7 +2304,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === "/api/blogs/bulk/approve" && req.method === "POST") {
-      const token = req.headers.authorization || "";
+      const token = await getAuthenticatedToken(req);
       const body = await readJsonBody(req);
       const resData = await bulkBlogQueueService.approveAndPublish({
         jobId: body.jobId,
@@ -1886,7 +2317,7 @@ const server = http.createServer(async (req, res) => {
 
     // 13c. Blog Studio: Create & Optionally Publish Blog Post in Saleor
     if (pathname === "/api/blogs/publish" && req.method === "POST") {
-      const token = req.headers.authorization || "";
+      const token = await getAuthenticatedToken(req);
       const body = await readJsonBody(req);
       if (!body.title || !body.contentHtml) {
         return sendJson(res, 400, { error: "title and contentHtml are required." }, corsOrigin);
@@ -1932,20 +2363,194 @@ const server = http.createServer(async (req, res) => {
       const slug = reqUrl.searchParams.get("slug") || "";
       const rawUrl = reqUrl.searchParams.get("url") || "";
       const force = reqUrl.searchParams.get("refresh") === "1";
-      const targetUrl = rawUrl || (slug ? `${STOREFRONT_URL}/products/${slug}` : "");
-      if (!targetUrl) return sendJson(res, 400, { error: "Query param 'slug' or 'url' is required." });
+      const targetUrl = rawUrl || (slug ? `${STOREFRONT_CHANNEL_BASE}/products/${slug}` : "");
+      if (!targetUrl)
+        return sendJson(res, 400, { error: "Query param 'slug' or 'url' is required." });
       assertSafeExternalUrl(targetUrl);
       return sendJson(res, 200, await gscService.inspectUrl(targetUrl, force));
+    }
+
+    if (pathname === "/api/gsc/bulk-inspect" && req.method === "POST") {
+      const token = await getAuthenticatedToken(req);
+      const body = await readJsonBody(req);
+      const forceRefresh = Boolean(body.refresh);
+      let urls = Array.isArray(body.urls) ? body.urls.filter(Boolean) : [];
+
+      if (urls.length === 0) {
+        const sitemapUrls = await gscService.fetchSitemapUrls(30);
+        urls.push(...sitemapUrls);
+
+        if (token) {
+          try {
+            const catData = await saleorGraphQL(
+              `query BulkInspectCatalog {
+                products(first: 25) { edges { node { slug } } }
+                blogPosts(first: 15) { edges { node { slug status } } }
+              }`,
+              {},
+              token,
+            );
+            for (const e of catData?.products?.edges || []) {
+              if (e.node?.slug) urls.push(`${STOREFRONT_CHANNEL_BASE}/products/${e.node.slug}`);
+            }
+            for (const e of catData?.blogPosts?.edges || []) {
+              if (e.node?.slug && e.node.status === "PUBLISHED") {
+                urls.push(`${STOREFRONT_CHANNEL_BASE}/blogs/${e.node.slug}`);
+              }
+            }
+          } catch {
+            // ignore catalog fallback error
+          }
+        }
+      }
+
+      const safeUrls = [];
+      for (const u of urls) {
+        try {
+          safeUrls.push(assertSafeExternalUrl(u));
+        } catch {
+          // skip unsafe URL
+        }
+      }
+      return sendJson(res, 200, await gscService.bulkInspectUrls({ urls: safeUrls, forceRefresh }), corsOrigin);
+    }
+
+    if (pathname === "/api/gsc/bulk-index" && req.method === "POST") {
+      const body = await readJsonBody(req);
+      const rawUrls = Array.isArray(body.urls) ? body.urls : [];
+      const urls = rawUrls
+        .map(u => {
+          try {
+            return assertSafeExternalUrl(u);
+          } catch {
+            return null;
+          }
+        })
+        .filter(Boolean)
+        .slice(0, 50);
+
+      if (urls.length === 0) {
+        return sendJson(res, 400, { error: "Provide at least 1 valid URL to submit." }, corsOrigin);
+      }
+
+      const results = { submittedCount: urls.length, indexnowStorefront: null, indexnowDirect: null, revalidate: null };
+
+      try {
+        const idxRes = await httpRequest(`${STOREFRONT_URL}/api/indexnow`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(process.env.INDEXNOW_KEY ? { "x-indexnow-key": process.env.INDEXNOW_KEY } : {}),
+          },
+          body: JSON.stringify({ urls }),
+          timeoutMs: 10000,
+        });
+        results.indexnowStorefront = { ok: idxRes.status >= 200 && idxRes.status < 300, status: idxRes.status };
+      } catch (err) {
+        results.indexnowStorefront = { ok: false, error: err.message };
+      }
+
+      if (process.env.INDEXNOW_KEY) {
+        try {
+          const host = new URL(STOREFRONT_URL).hostname;
+          const directRes = await httpRequest("https://api.indexnow.org/indexnow", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              host,
+              key: process.env.INDEXNOW_KEY,
+              keyLocation: `${STOREFRONT_URL}/${process.env.INDEXNOW_KEY}.txt`,
+              urlList: urls,
+            }),
+            timeoutMs: 10000,
+          });
+          results.indexnowDirect = { ok: directRes.status >= 200 && directRes.status < 300, status: directRes.status };
+        } catch (err) {
+          results.indexnowDirect = { ok: false, error: err.message };
+        }
+      }
+
+      try {
+        const paths = urls.map(u => {
+          try {
+            return new URL(u).pathname;
+          } catch {
+            return "/";
+          }
+        });
+        const revRes = await httpRequest(`${STOREFRONT_URL}/api/revalidate`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(process.env.REVALIDATE_SECRET ? { "x-revalidate-secret": process.env.REVALIDATE_SECRET } : {}),
+          },
+          body: JSON.stringify({ paths }),
+          timeoutMs: 10000,
+        });
+        results.revalidate = { ok: revRes.status >= 200 && revRes.status < 300, status: revRes.status };
+      } catch (err) {
+        results.revalidate = { ok: false, error: err.message };
+      }
+
+      return sendJson(res, 200, results, corsOrigin);
     }
 
     // 14f. Technical SEO Crawler
     if (pathname === "/api/crawler/run" && req.method === "POST") {
       const body = await readJsonBody(req);
-      const report = await crawlerService.runAudit({
-        urls: body.urls || [],
-        maxPages: body.maxPages || 20,
-      });
-      return sendJson(res, 200, report);
+      if ([...CRAWL_JOBS.values()].some(job => job.status === "running")) {
+        return sendJson(res, 409, { error: "A technical crawl is already running." });
+      }
+      for (const [jobId, oldJob] of CRAWL_JOBS) {
+        if (oldJob.status !== "running" && Date.now() - oldJob.finishedAtMs > 60 * 60 * 1000)
+          CRAWL_JOBS.delete(jobId);
+      }
+      while (CRAWL_JOBS.size >= 25) {
+        const oldestCompleted = [...CRAWL_JOBS].find(([, oldJob]) => oldJob.status !== "running");
+        if (!oldestCompleted) break;
+        CRAWL_JOBS.delete(oldestCompleted[0]);
+      }
+      const jobId = `crawl_job_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`;
+      const job = {
+        jobId,
+        status: "running",
+        createdAt: new Date().toISOString(),
+        progress: {
+          visited: 0,
+          limit: Math.min(50, Math.max(1, Number.parseInt(body.maxPages, 10) || 20)),
+          currentUrl: "Preparing crawler",
+        },
+      };
+      CRAWL_JOBS.set(jobId, job);
+      crawlerService
+        .runAudit({
+          urls: Array.isArray(body.urls) ? body.urls : [],
+          maxPages: body.maxPages,
+          onProgress: progress => {
+            job.progress = progress;
+          },
+        })
+        .then(report => {
+          job.status = "completed";
+          job.report = report;
+          job.finishedAt = new Date().toISOString();
+          job.finishedAtMs = Date.now();
+        })
+        .catch(error => {
+          job.status = "failed";
+          job.error = error.message;
+          job.finishedAt = new Date().toISOString();
+          job.finishedAtMs = Date.now();
+        });
+      return sendJson(res, 202, { jobId, status: job.status, progress: job.progress });
+    }
+
+    if (pathname.startsWith("/api/crawler/jobs/") && req.method === "GET") {
+      const jobId = decodeURIComponent(pathname.slice("/api/crawler/jobs/".length));
+      const job = CRAWL_JOBS.get(jobId);
+      if (!job) return sendJson(res, 404, { error: "Crawl job not found or server restarted." });
+      const { finishedAtMs, ...response } = job;
+      return sendJson(res, 200, response);
     }
 
     if (pathname === "/api/crawler/report" && req.method === "GET") {
@@ -1966,7 +2571,7 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === "/api/trends/opportunities" && req.method === "GET") {
       const q = reqUrl.searchParams.get("q") || "";
-      const token = req.headers.authorization || "";
+      const token = await getAuthenticatedToken(req);
       if (!q.trim()) return sendJson(res, 400, { error: "Query 'q' is required." });
       let products = [];
       let categories = [];
@@ -2028,7 +2633,7 @@ const server = http.createServer(async (req, res) => {
 
     // 14i. Topic Clusters
     if (pathname === "/api/linking/clusters" && req.method === "GET") {
-      const token = req.headers.authorization || "";
+      const token = await getAuthenticatedToken(req);
       const data = await saleorGraphQL(
         `query ClusterScan {
           products(first: 60) { edges { node { id name slug category { name slug } } } }
@@ -2044,8 +2649,16 @@ const server = http.createServer(async (req, res) => {
 
     // 14j. Analytics & Revenue Attribution
     if (pathname === "/api/analytics/overview" && req.method === "GET") {
-      const token = req.headers.authorization || "";
-      return sendJson(res, 200, await getAnalyticsOverview({ saleorGraphQL, token, gscService }));
+      const token = await getAuthenticatedToken(req);
+      const days = Math.min(
+        365,
+        Math.max(1, parseInt(reqUrl.searchParams.get("days") || "28", 10) || 28),
+      );
+      return sendJson(
+        res,
+        200,
+        await getAnalyticsOverview({ saleorGraphQL, token, gscService, rootDir: ROOT_DIR, days }),
+      );
     }
 
     // 14k. Automation Center
@@ -2061,7 +2674,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === "/api/automation/run" && req.method === "POST") {
-      const token = req.headers.authorization || "";
+      const token = await getAuthenticatedToken(req);
       const body = await readJsonBody(req);
       return sendJson(res, 200, await automationService.runRule(body.ruleId, token));
     }
@@ -2073,7 +2686,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === "/api/approvals/action" && req.method === "POST") {
-      const token = req.headers.authorization || "";
+      const token = await getAuthenticatedToken(req);
       const body = await readJsonBody(req);
       const entry = getApprovalById(body.id);
       if (!entry) return sendJson(res, 404, { error: "Change record not found." });
@@ -2085,9 +2698,9 @@ const server = http.createServer(async (req, res) => {
 
       if (body.action === "approve") {
         if (entry.entityType === "product" && entry.newMetadata) {
-          await saleorGraphQL(
+          const approveResult = await saleorGraphQL(
             `mutation ApproveProd($id: ID!, $input: ProductInput!) {
-              productUpdate(id: $id, input: $input) { errors { message } }
+              productUpdate(id: $id, input: $input) { errors { field message } }
             }`,
             {
               id: entry.entityId,
@@ -2100,10 +2713,16 @@ const server = http.createServer(async (req, res) => {
             },
             token,
           );
+          if (approveResult?.productUpdate?.errors?.length) {
+            return sendJson(res, 400, {
+              error: approveResult.productUpdate.errors.map(error => error.message).join("; "),
+            });
+          }
         }
         const updated = await updateApprovalStatus(entry.id, {
           approvalStatus: "approved",
           publishingStatus: "published",
+          actor: "authenticated Saleor session",
         });
         return sendJson(res, 200, { item: updated });
       }
@@ -2112,38 +2731,119 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname.startsWith("/api/approvals/rollback/") && req.method === "POST") {
-      const token = req.headers.authorization || "";
+      const token = await getAuthenticatedToken(req);
       const id = pathname.split("/").pop();
       const entry = getApprovalById(id);
       if (!entry) return sendJson(res, 404, { error: "Change record not found." });
+      if (
+        entry.entityType !== "product" ||
+        !entry.previousMetadata ||
+        !Object.hasOwn(entry.previousMetadata, "seoTitle") ||
+        !Object.hasOwn(entry.previousMetadata, "seoDescription")
+      ) {
+        return sendJson(res, 409, {
+          error:
+            "This change does not have a complete product snapshot and cannot be rolled back safely.",
+        });
+      }
+      const currentData = await saleorGraphQL(
+        `query RollbackCurrentProduct($id: ID!) {
+          products(first: 1, filter: { ids: [$id] }) { edges { node { id seoTitle seoDescription metadata { key value } } } }
+        }`,
+        { id: entry.entityId },
+        token,
+      );
+      const current = currentData?.products?.edges?.[0]?.node;
+      if (!current) return sendJson(res, 404, { error: "Product no longer exists in Saleor." });
+      const expected = entry.newMetadata || {};
+      const currentMeta = Object.fromEntries(
+        (current.metadata || []).map(item => [item.key, item.value]),
+      );
+      const previous = entry.previousMetadata;
+      const seoMatchesExpected =
+        (expected.seoTitle == null || current.seoTitle === expected.seoTitle) &&
+        (expected.seoDescription == null || current.seoDescription === expected.seoDescription);
+      const seoAlreadyRestored =
+        current.seoTitle === previous.seoTitle &&
+        current.seoDescription === previous.seoDescription;
+      if (!seoMatchesExpected && !seoAlreadyRestored) {
+        return sendJson(res, 409, {
+          error:
+            "Product SEO has changed since this history entry. Refresh the history before rolling back.",
+        });
+      }
+      if (entry.publishingStatus === "published") {
+        const expectedMeta = {
+          seo_keywords: expected.seoKeywords,
+          exam_tags: expected.examTags,
+          faqs: expected.faqs,
+        };
+        const changedKeys = Object.entries(expectedMeta)
+          .filter(([key, value]) => value != null && currentMeta[key] !== JSON.stringify(value))
+          .map(([key]) => key);
+        if (changedKeys.length) {
+          return sendJson(res, 409, {
+            error: `Product metadata changed after this history entry (${changedKeys.join(", ")}). Refresh the history before rolling back.`,
+          });
+        }
+      }
+      try {
+        if (!seoAlreadyRestored) {
+          const productInput = {
+            seo: { title: previous.seoTitle || "", description: previous.seoDescription || "" },
+          };
+          if (Object.hasOwn(previous, "description"))
+            productInput.description = previous.description || "";
+          const rollbackProduct = await saleorGraphQL(
+            `mutation RollbackProd($id: ID!, $input: ProductInput!) {
+              productUpdate(id: $id, input: $input) { errors { field message } }
+            }`,
+            { id: entry.entityId, input: productInput },
+            token,
+          );
+          if (rollbackProduct?.productUpdate?.errors?.length)
+            throw new Error(
+              rollbackProduct.productUpdate.errors.map(error => error.message).join("; "),
+            );
+        }
 
-      if (entry.entityType === "product" && entry.previousMetadata) {
-        await saleorGraphQL(
-          `mutation RollbackProd($id: ID!, $input: ProductInput!) {
-            productUpdate(id: $id, input: $input) { errors { message } }
-          }`,
-          {
-            id: entry.entityId,
-            input: {
-              seo: {
-                title: entry.previousMetadata.seoTitle || "",
-                description: entry.previousMetadata.seoDescription || "",
-              },
-            },
-          },
-          token,
-        );
+        const previousMetadataInput = ["seo_keywords", "exam_tags", "faqs"]
+          .filter(key => Object.hasOwn(previous, key))
+          .map(key => ({ key, value: String(previous[key] ?? "") }));
+        if (previousMetadataInput.length) {
+          const rollbackMetadata = await saleorGraphQL(
+            `mutation RollbackProductMetadata($id: ID!, $input: [MetadataInput!]!) {
+              updateMetadata(id: $id, input: $input) { errors { field message } }
+            }`,
+            { id: entry.entityId, input: previousMetadataInput },
+            token,
+          );
+          if (rollbackMetadata?.updateMetadata?.errors?.length)
+            throw new Error(
+              rollbackMetadata.updateMetadata.errors.map(error => error.message).join("; "),
+            );
+        }
+      } catch (error) {
+        const updated = await updateApprovalStatus(entry.id, {
+          publishingStatus: "partial",
+          rollbackError: error.message,
+        });
+        return sendJson(res, 502, {
+          error: `Rollback was only partially applied and can be retried: ${error.message}`,
+          item: updated,
+        });
       }
       const updated = await updateApprovalStatus(entry.id, {
         approvalStatus: "rolled_back",
         publishingStatus: "rolled_back",
+        actor: "authenticated Saleor session",
       });
       return sendJson(res, 200, { ok: true, item: updated });
     }
 
     // 14m. AI SEO Growth Agent
     if (pathname === "/api/agent/analyze" && req.method === "POST") {
-      const token = req.headers.authorization || "";
+      const token = await getAuthenticatedToken(req);
       let products = [];
       if (token) {
         const pData = await saleorGraphQL(
@@ -2170,8 +2870,52 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, report);
     }
 
+    // 14. Google OAuth2 ("Sign in with Google" for GSC + GA4)
+    if (pathname === "/api/google/oauth/status" && req.method === "GET") {
+      return sendJson(res, 200, getGoogleOAuthStatus(), corsOrigin);
+    }
+
+    if (pathname === "/api/google/oauth/start" && req.method === "GET") {
+      const redirectUri = `http://${req.headers.host || `localhost:${PORT}`}/api/google/oauth/callback`;
+      const authUrl = getOAuthConsentUrl(redirectUri);
+      res.writeHead(302, { Location: authUrl });
+      return res.end();
+    }
+
+    if (pathname === "/api/google/oauth/callback" && req.method === "GET") {
+      const code = reqUrl.searchParams.get("code") || "";
+      const state = reqUrl.searchParams.get("state") || "";
+      const errParam = reqUrl.searchParams.get("error") || "";
+      if (errParam || !code) {
+        res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
+        return res.end(`<h3>Google Sign-In failed: ${errParam || "Missing code"}</h3>`);
+      }
+      const redirectUri = `http://${req.headers.host || `localhost:${PORT}`}/api/google/oauth/callback`;
+      const host = new URL(STOREFRONT_URL).hostname;
+      const saved = await exchangeOAuthCode({ code, state, redirectUri, storefrontHost: host });
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      return res.end(`<!DOCTYPE html><html><body style="font-family:sans-serif;padding:24px;text-align:center">
+        <h2>Connected Google Account: ${saved.email || "Success"}</h2>
+        <p>GSC Site: <b>${saved.gscSiteUrl || "Not found"}</b> | GA4 Property: <b>${saved.ga4PropertyId || "Not found"}</b></p>
+        <p>You can close this window now.</p>
+        <script>
+          if (window.opener) {
+            window.opener.postMessage({ type: "GOOGLE_OAUTH_CONNECTED", data: ${JSON.stringify(saved)} }, "*");
+            setTimeout(() => window.close(), 1200);
+          } else {
+            setTimeout(() => { window.location.href = "/"; }, 1200);
+          }
+        </script>
+      </body></html>`);
+    }
+
+    if (pathname === "/api/google/oauth/disconnect" && req.method === "POST") {
+      return sendJson(res, 200, await disconnectGoogleOAuth(), corsOrigin);
+    }
+
     // 14n. Settings & Backups
     if (pathname === "/api/settings" && req.method === "GET") {
+      const googleOAuth = getGoogleOAuthStatus();
       return sendJson(res, 200, {
         saleorApiUrl: SALEOR_API_URL,
         storefrontUrl: STOREFRONT_URL,
@@ -2179,13 +2923,19 @@ const server = http.createServer(async (req, res) => {
         hasGeminiKey: Boolean(process.env.GEMINI_API_KEY),
         hasSerpApiKey: Boolean(process.env.SERPAPI_KEY),
         gscConnected: gscService.getStatus().connected,
-        ga4Configured: Boolean(process.env.GA4_PROPERTY_ID),
+        ga4Configured: Boolean(process.env.GA4_PROPERTY_ID || googleOAuth.ga4PropertyId),
+        googleOAuth,
         backups: listDataBackups(),
       });
     }
 
     if (pathname === "/api/settings/backup" && req.method === "POST") {
-      return sendJson(res, 200, createDataBackup());
+      return sendJson(res, 200, await createDataBackup());
+    }
+
+    if (pathname.startsWith("/api/settings/backup/") && req.method === "POST") {
+      const backupId = decodeURIComponent(pathname.slice("/api/settings/backup/".length));
+      return sendJson(res, 200, await restoreDataBackup(backupId));
     }
 
     // 14b. Phase 3: ISBN Dual-Source Verify & Competitor SERP Benchmark
@@ -2201,7 +2951,7 @@ const server = http.createServer(async (req, res) => {
 
     // 14c. Phase 2: Bulk Optimizer & Approval Queue
     if (pathname === "/api/bulk/start" && req.method === "POST") {
-      const token = req.headers.authorization || "";
+      const token = await getAuthenticatedToken(req);
       const body = await readJsonBody(req);
       const result = await bulkQueueService.startJob({
         productIds: body.productIds || [],
@@ -2231,7 +2981,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === "/api/bulk/approve" && req.method === "POST") {
-      const token = req.headers.authorization || "";
+      const token = await getAuthenticatedToken(req);
       const body = await readJsonBody(req);
       const resData = await bulkQueueService.approveAndPublish({
         jobId: body.jobId,
@@ -2243,7 +2993,7 @@ const server = http.createServer(async (req, res) => {
 
     // 14d. Phase 4: Categories & Exam Hubs SEO
     if (pathname === "/api/categories" && req.method === "GET") {
-      const token = req.headers.authorization || "";
+      const token = await getAuthenticatedToken(req);
       const data = await saleorGraphQL(
         `query SeoStudioCategories {
           categories(first: 50) {
@@ -2324,7 +3074,7 @@ Return ONLY valid JSON:
     }
 
     if (pathname === "/api/categories/publish" && req.method === "POST") {
-      const token = req.headers.authorization || "";
+      const token = await getAuthenticatedToken(req);
       const body = await readJsonBody(req);
       const { categoryId, seoTitle, seoDescription, description } = body;
       if (!categoryId) return sendJson(res, 400, { error: "categoryId is required." });
@@ -2354,7 +3104,7 @@ Return ONLY valid JSON:
 
     // 14e. Phase 4: Internal Linking, Content Quality & Image SEO
     if (pathname === "/api/linking/scan" && req.method === "POST") {
-      const token = req.headers.authorization || "";
+      const token = await getAuthenticatedToken(req);
       const body = await readJsonBody(req);
       const prodData = await saleorGraphQL(
         `query LinkScanProducts { products(first: 50) { edges { node { id name slug category { name } } } } }`,
@@ -2376,7 +3126,7 @@ Return ONLY valid JSON:
     }
 
     if (pathname === "/api/linking/orphans" && req.method === "GET") {
-      const token = req.headers.authorization || "";
+      const token = await getAuthenticatedToken(req);
       const data = await saleorGraphQL(
         `query OrphanScan {
           products(first: 50) { edges { node { id name slug category { name } } } }
@@ -2400,7 +3150,7 @@ Return ONLY valid JSON:
     }
 
     if (pathname === "/api/images/audit" && req.method === "GET") {
-      const token = req.headers.authorization || "";
+      const token = await getAuthenticatedToken(req);
       const prodData = await saleorGraphQL(
         `query ImageAuditProducts {
           products(first: 40) {
@@ -2423,7 +3173,7 @@ Return ONLY valid JSON:
     }
 
     if (pathname === "/api/images/publish-alt" && req.method === "POST") {
-      const token = req.headers.authorization || "";
+      const token = await getAuthenticatedToken(req);
       const body = await readJsonBody(req);
       const items = Array.isArray(body.items) ? body.items : [];
       const updated = [];
@@ -2442,7 +3192,10 @@ Return ONLY valid JSON:
             token,
           );
           if (resData.productMediaUpdate.errors?.length) {
-            errors.push({ mediaId: item.mediaId, error: resData.productMediaUpdate.errors[0].message });
+            errors.push({
+              mediaId: item.mediaId,
+              error: resData.productMediaUpdate.errors[0].message,
+            });
           } else {
             updated.push(item.mediaId);
           }
@@ -2457,20 +3210,28 @@ Return ONLY valid JSON:
     if (pathname === "/api/storefront/sync" && req.method === "POST") {
       const body = await readJsonBody(req);
       const slug = body.slug || "";
-      const productUrl = slug ? `${STOREFRONT_URL}/products/${slug}` : STOREFRONT_URL;
+      const productUrl = slug ? `${STOREFRONT_CHANNEL_BASE}/products/${slug}` : STOREFRONT_CHANNEL_BASE;
       const syncResults = { revalidate: null, indexnow: null, productUrl };
 
       try {
+        const revPath = slug
+          ? `${STOREFRONT_CHANNEL ? `/${STOREFRONT_CHANNEL}` : ""}/products/${slug}`
+          : "/";
         const revRes = await httpRequest(`${STOREFRONT_URL}/api/revalidate`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            ...(process.env.REVALIDATE_SECRET ? { "x-revalidate-secret": process.env.REVALIDATE_SECRET } : {}),
+            ...(process.env.REVALIDATE_SECRET
+              ? { "x-revalidate-secret": process.env.REVALIDATE_SECRET }
+              : {}),
           },
-          body: JSON.stringify({ path: slug ? `/products/${slug}` : "/", slug }),
+          body: JSON.stringify({ path: revPath, slug }),
           timeoutMs: 8000,
         });
-        syncResults.revalidate = { ok: revRes.status >= 200 && revRes.status < 300, status: revRes.status };
+        syncResults.revalidate = {
+          ok: revRes.status >= 200 && revRes.status < 300,
+          status: revRes.status,
+        };
       } catch (err) {
         syncResults.revalidate = { ok: false, error: err.message };
       }
@@ -2485,7 +3246,10 @@ Return ONLY valid JSON:
           body: JSON.stringify({ urls: [productUrl] }),
           timeoutMs: 8000,
         });
-        syncResults.indexnow = { ok: idxRes.status >= 200 && idxRes.status < 300, status: idxRes.status };
+        syncResults.indexnow = {
+          ok: idxRes.status >= 200 && idxRes.status < 300,
+          status: idxRes.status,
+        };
       } catch (err) {
         syncResults.indexnow = { ok: false, error: err.message };
       }
@@ -2494,7 +3258,12 @@ Return ONLY valid JSON:
     }
 
     if (pathname.startsWith("/api/")) {
-      return sendJson(res, 404, { error: `API route not found: ${req.method} ${pathname}` }, corsOrigin);
+      return sendJson(
+        res,
+        404,
+        { error: `API route not found: ${req.method} ${pathname}` },
+        corsOrigin,
+      );
     }
 
     // Static files fallback
@@ -2505,8 +3274,8 @@ Return ONLY valid JSON:
   }
 });
 
-server.listen(PORT, () => {
-  console.log(`\n🚀 SEO & Trend Studio running at http://localhost:${PORT}`);
+server.listen(PORT, HOST, () => {
+  console.log(`\n🚀 SEO & Trend Studio running at http://${HOST}:${PORT}`);
   console.log(`   Saleor API:     ${SALEOR_API_URL}`);
   console.log(`   Storefront URL: ${STOREFRONT_URL}\n`);
 });

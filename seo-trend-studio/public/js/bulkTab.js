@@ -123,7 +123,8 @@ export function createBulkTabController({ $, state, showToast }) {
       latestResults = results || [];
       const pct = job.total > 0 ? Math.round(((job.completed + job.failed) / job.total) * 100) : 0;
       $("bulkProgressBar").style.width = `${pct}%`;
-      $("bulkProgressText").textContent = `${job.status.toUpperCase()} • ${job.completed}/${job.total} done (${job.failed} failed)`;
+      $("bulkProgressText").textContent =
+        `${job.status.toUpperCase()} • ${job.completed}/${job.total} done (${job.failed} failed)`;
       renderResultsTable();
 
       if (job.status === "running") {
@@ -160,7 +161,12 @@ export function createBulkTabController({ $, state, showToast }) {
   async function publishApproved() {
     const approvedItems = latestResults
       .filter(r => r.approved && !r.published)
-      .map(r => ({ productId: r.productId, edits: r.draft }));
+      .map(r => ({
+        productId: r.productId,
+        edits: r.draft,
+        previousMetadata: r.old,
+        provenance: { provider: r.draft?.source || "unknown", validation: r.validation || null },
+      }));
 
     if (approvedItems.length === 0) {
       showToast("Approve at least 1 row first.", "error");
@@ -187,7 +193,15 @@ export function createBulkTabController({ $, state, showToast }) {
     const rows = [
       ["Product", "Slug", "Old Title", "New Title", "Old Meta", "New Meta", "Status"].join(","),
       ...latestResults.map(r =>
-        [r.name, r.slug, r.old?.seoTitle, r.draft?.seoTitle, r.old?.seoDescription, r.draft?.seoDescription, r.published ? "Published" : "Draft"]
+        [
+          r.name,
+          r.slug,
+          r.old?.seoTitle,
+          r.draft?.seoTitle,
+          r.old?.seoDescription,
+          r.draft?.seoDescription,
+          r.published ? "Published" : "Draft",
+        ]
           .map(v => `"${String(v || "").replace(/"/g, '""')}"`)
           .join(","),
       ),
@@ -203,14 +217,18 @@ export function createBulkTabController({ $, state, showToast }) {
     $("bulkFilterPills").addEventListener("click", e => {
       const btn = e.target.closest(".filter-pill");
       if (!btn) return;
-      document.querySelectorAll("#bulkFilterPills .filter-pill").forEach(b => b.classList.remove("active"));
+      document
+        .querySelectorAll("#bulkFilterPills .filter-pill")
+        .forEach(b => b.classList.remove("active"));
       btn.classList.add("active");
       currentFilter = btn.dataset.bulkfilter;
       renderSelectList();
     });
 
     $("btnBulkSelectAll").addEventListener("click", () => {
-      const filtered = state.products.filter(p => matchesAuditFilter(p, currentFilter)).slice(0, 100);
+      const filtered = state.products
+        .filter(p => matchesAuditFilter(p, currentFilter))
+        .slice(0, 100);
       filtered.forEach(p => selectedIds.add(p.id));
       renderSelectList();
     });

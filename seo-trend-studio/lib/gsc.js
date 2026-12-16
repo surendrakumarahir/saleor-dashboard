@@ -2,86 +2,52 @@
  * Google Search Console (GSC) Service — Zero-dependency RS256 JWT + 6h Cache
  */
 
-import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { requestWithRetry } from "./httpClient.js";
+import {
+  getGoogleOAuthStatus,
+  loadServiceAccountCreds,
+  resolveGoogleAccessToken,
+} from "./googleAuth.js";
 import { readJsonFile, writeJsonAtomic } from "./storage.js";
 
 const GSC_SCOPE = "https://www.googleapis.com/auth/webmasters.readonly";
 const CACHE_FILE = "gsc-cache.json";
 const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
 
-let cachedAccessToken = null;
-let cachedTokenExpiresAt = 0;
-
-function base64UrlEncode(input) {
-  const buf = Buffer.isBuffer(input) ? input : Buffer.from(String(input), "utf8");
-  return buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
 function getServiceAccountConfig(rootDir) {
   const jsonPath = process.env.GSC_SERVICE_ACCOUNT_JSON_PATH || "";
   const siteUrl = process.env.GSC_SITE_URL || "sc-domain:easytopick.in";
-  if (!jsonPath) return { configured: false, siteUrl, reason: "GSC_SERVICE_ACCOUNT_JSON_PATH not set in .env" };
+  if (!jsonPath)
+    return { configured: false, siteUrl, reason: "GSC_SERVICE_ACCOUNT_JSON_PATH not set in .env" };
 
   const resolved = path.isAbsolute(jsonPath) ? jsonPath : path.resolve(rootDir, jsonPath);
   if (!fs.existsSync(resolved)) {
-    return { configured: false, siteUrl, reason: `Service account JSON file not found at: ${resolved}` };
+    return {
+      configured: false,
+      siteUrl,
+      reason: `Service account JSON file not found at: ${resolved}`,
+    };
   }
 
   try {
     const creds = JSON.parse(fs.readFileSync(resolved, "utf8"));
     if (!creds.client_email || !creds.private_key) {
-      return { configured: false, siteUrl, reason: "Invalid Service Account JSON (missing client_email or private_key)" };
+      return {
+        configured: false,
+        siteUrl,
+        reason: "Invalid Service Account JSON (missing client_email or private_key)",
+      };
     }
     return { configured: true, siteUrl, creds };
   } catch (err) {
-    return { configured: false, siteUrl, reason: `Failed to parse Service Account JSON: ${err.message}` };
+    return {
+      configured: false,
+      siteUrl,
+      reason: `Failed to parse Service Account JSON: ${err.message}`,
+    };
   }
-}
-
-async function getAccessToken(creds) {
-  if (cachedAccessToken && Date.now() < cachedTokenExpiresAt - 60000) {
-    return cachedAccessToken;
-  }
-
-  const now = Math.floor(Date.now() / 1000);
-  const header = base64UrlEncode(JSON.stringify({ alg: "RS256", typ: "JWT" }));
-  const claim = base64UrlEncode(
-    JSON.stringify({
-      iss: creds.client_email,
-      scope: GSC_SCOPE,
-      aud: "https://oauth2.googleapis.com/token",
-      exp: now + 3600,
-      iat: now,
-    }),
-  );
-
-  const sign = crypto.createSign("RSA-SHA256");
-  sign.update(`${header}.${claim}`);
-  sign.end();
-  const signature = base64UrlEncode(sign.sign(creds.private_key));
-  const assertion = `${header}.${claim}.${signature}`;
-
-  const body = `grant_type=${encodeURIComponent(
-    "urn:ietf:params:oauth:grant-type:jwt-bearer",
-  )}&assertion=${encodeURIComponent(assertion)}`;
-
-  const res = await requestWithRetry("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body,
-  });
-
-  const data = JSON.parse(res.body);
-  if (res.status !== 200 || !data.access_token) {
-    throw new Error(data.error_description || data.error || `OAuth token error (${res.status})`);
-  }
-
-  cachedAccessToken = data.access_token;
-  cachedTokenExpiresAt = Date.now() + (data.expires_in || 3600) * 1000;
-  return cachedAccessToken;
 }
 
 function formatDate(date) {
@@ -120,8 +86,7 @@ export function extractSlugFromUrl(pageUrl, storefrontUrl) {
   return "";
 }
 
-async function queryGscApi(creds, siteUrl, payload) {
-  const token = await getAccessToken(creds);
+async function queryGscApi(token, siteUrl, payload) {
   const endpoint = `https://www.googleapis.com/webmasters/v3/sites/${encodeURIComponent(
     siteUrl,
   )}/searchAnalytics/query`;
@@ -144,28 +109,45 @@ async function queryGscApi(creds, siteUrl, payload) {
 
 export function createGscService({ rootDir, storefrontUrl }) {
   function getStatus() {
+    const oauth = getGoogleOAuthStatus();
+    if (oauth.connected) {
+      return {
+        connected: true,
+        mode: "oauth",
+        siteUrl: oauth.gscSiteUrl || "sc-domain:easytopick.in",
+        clientEmail: oauth.email,
+        oauthClientConfigured: oauth.oauthClientConfigured,
+        reason: null,
+        setupGuide: [],
+      };
+    }
+
     const cfg = getServiceAccountConfig(rootDir);
     return {
       connected: cfg.configured,
+      mode: cfg.configured ? "service-account" : "none",
       siteUrl: cfg.siteUrl,
-      reason: cfg.reason || null,
+      oauthClientConfigured: oauth.oauthClientConfigured,
+      reason: cfg.configured
+        ? null
+        : oauth.oauthClientConfigured
+          ? "Click 'Sign in with Google' to connect Search Console & GA4 in 1 click."
+          : cfg.reason,
       clientEmail: cfg.creds?.client_email || null,
       setupGuide: [
-        "1. Google Cloud Console me jakar 'Google Search Console API' enable karein.",
-        "2. IAM & Admin -> Service Accounts me ek Service Account banayein aur uski JSON key download karein.",
-        "3. Google Search Console (search.google.com/search-console) me easytopick.in property ke Settings -> Users & permissions me us Service Account email ko 'Full' ya 'Restricted' user add karein.",
-        "4. Root .env file me GSC_SERVICE_ACCOUNT_JSON_PATH=./gsc-key.json aur GSC_SITE_URL=sc-domain:easytopick.in set karein aur server restart karein.",
+        "1. Sabse Aasan (Recommended): Google Cloud Console -> Credentials -> Create OAuth Client ID (Web App) me Redirect URI `http://localhost:9010/api/google/oauth/callback` daalein aur `.env` me `GOOGLE_OAUTH_CLIENT_ID` & `GOOGLE_OAUTH_CLIENT_SECRET` set karke 'Sign in with Google' click karein.",
+        "2. Ya Service Account JSON: `.env` me `GSC_SERVICE_ACCOUNT_JSON_PATH` aur `GSC_SITE_URL` set karein.",
       ],
     };
   }
 
   async function getPages(days = 28) {
-    const cfg = getServiceAccountConfig(rootDir);
-    if (!cfg.configured) {
+    const auth = await resolveGoogleAccessToken({ rootDir, scope: GSC_SCOPE });
+    if (!auth) {
       return { connected: false, status: getStatus(), pages: [] };
     }
 
-    const cacheKey = `pages_${days}`;
+    const cacheKey = `pages_${days}_${auth.gscSiteUrl}`;
     const cache = readJsonFile(CACHE_FILE, {});
     const cached = cache[cacheKey];
     if (cached && Date.now() - cached.fetchedAt < SIX_HOURS_MS) {
@@ -173,11 +155,11 @@ export function createGscService({ rootDir, storefrontUrl }) {
     }
 
     const { startDate, endDate } = getDateRange(days);
-    const rows = await queryGscApi(cfg.creds, cfg.siteUrl, {
+    const rows = await queryGscApi(auth.token, auth.gscSiteUrl, {
       startDate,
       endDate,
       dimensions: ["page"],
-      rowLimit: 250,
+      rowLimit: 25000,
     });
 
     const pages = rows.map(r => {
@@ -208,8 +190,8 @@ export function createGscService({ rootDir, storefrontUrl }) {
   }
 
   async function getQueriesForPage(pageUrl, days = 28) {
-    const cfg = getServiceAccountConfig(rootDir);
-    if (!cfg.configured) {
+    const auth = await resolveGoogleAccessToken({ rootDir, scope: GSC_SCOPE });
+    if (!auth) {
       return { connected: false, queries: [] };
     }
 
@@ -221,7 +203,7 @@ export function createGscService({ rootDir, storefrontUrl }) {
     }
 
     const { startDate, endDate } = getDateRange(days);
-    const rows = await queryGscApi(cfg.creds, cfg.siteUrl, {
+    const rows = await queryGscApi(auth.token, auth.gscSiteUrl, {
       startDate,
       endDate,
       dimensions: ["query"],
@@ -265,8 +247,8 @@ export function createGscService({ rootDir, storefrontUrl }) {
   }
 
   async function compareBeforeAfter(pageUrl, publishedAt) {
-    const cfg = getServiceAccountConfig(rootDir);
-    if (!cfg.configured) {
+    const auth = await resolveGoogleAccessToken({ rootDir, scope: GSC_SCOPE });
+    if (!auth) {
       return { connected: false, before: [], after: [] };
     }
 
@@ -281,7 +263,7 @@ export function createGscService({ rootDir, storefrontUrl }) {
     afterEnd.setDate(afterEnd.getDate() + 13);
 
     const fetchWindow = async (start, end) => {
-      const rows = await queryGscApi(cfg.creds, cfg.siteUrl, {
+      const rows = await queryGscApi(auth.token, auth.gscSiteUrl, {
         startDate: formatDate(start),
         endDate: formatDate(end),
         dimensions: ["date"],
@@ -320,21 +302,20 @@ export function createGscService({ rootDir, storefrontUrl }) {
       return { cached: true, ...cache[cacheKey].data };
     }
 
-    const cfg = getServiceAccountConfig(rootDir);
-    if (cfg.configured) {
+    const auth = await resolveGoogleAccessToken({ rootDir, scope: GSC_SCOPE });
+    if (auth) {
       try {
-        const token = await getAccessToken(cfg.creds);
         const res = await requestWithRetry(
           "https://searchconsole.googleapis.com/v1/urlInspection/index:inspect",
           {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
-              Authorization: `Bearer ${token}`,
+              Authorization: `Bearer ${auth.token}`,
             },
             body: JSON.stringify({
               inspectionUrl: cleanUrl,
-              siteUrl: cfg.siteUrl,
+              siteUrl: auth.gscSiteUrl,
             }),
           },
           2,
@@ -404,6 +385,92 @@ export function createGscService({ rootDir, storefrontUrl }) {
     };
   }
 
+  async function fetchSitemapUrls(limit = 60) {
+    const cleanBase = storefrontUrl.replace(/\/+$/, "");
+    const urls = [];
+    try {
+      const res = await requestWithRetry(`${cleanBase}/sitemap.xml`, { timeoutMs: 10000 }, 1);
+      if (res.status !== 200) return [];
+      const locs = [...res.body.matchAll(/<loc>([\s\S]*?)<\/loc>/gi)].map(m => m[1].trim());
+
+      // Handle sitemapindex if child sitemaps are listed
+      const childSitemaps = locs.filter(u => u.endsWith(".xml"));
+      if (childSitemaps.length > 0) {
+        for (const sm of childSitemaps.slice(0, 3)) {
+          try {
+            const cRes = await requestWithRetry(sm, { timeoutMs: 8000 }, 1);
+            if (cRes.status === 200) {
+              const cLocs = [...cRes.body.matchAll(/<loc>([\s\S]*?)<\/loc>/gi)].map(m =>
+                m[1].trim(),
+              );
+              urls.push(...cLocs.filter(u => !u.endsWith(".xml")));
+            }
+          } catch {
+            // ignore child sitemap failure
+          }
+          if (urls.length >= limit) break;
+        }
+      } else {
+        urls.push(...locs);
+      }
+    } catch {
+      // ignore
+    }
+    return Array.from(new Set(urls)).slice(0, limit);
+  }
+
+  async function bulkInspectUrls({ urls = [], forceRefresh = false }) {
+    const cap = Array.from(new Set(urls.map(u => String(u || "").trim()).filter(Boolean))).slice(
+      0,
+      30,
+    );
+    const statusInfo = getStatus();
+    const gscResource = encodeURIComponent(statusInfo.siteUrl || "sc-domain:easytopick.in");
+    const results = [];
+    let idx = 0;
+
+    async function worker() {
+      while (idx < cap.length) {
+        const cur = cap[idx++];
+        try {
+          const r = await inspectUrl(cur, forceRefresh);
+          results.push({
+            ...r,
+            gscConsoleUrl: `https://search.google.com/search-console/inspect?resource_id=${gscResource}&id=${encodeURIComponent(
+              cur,
+            )}`,
+          });
+        } catch (err) {
+          results.push({
+            url: cur,
+            indexed: null,
+            verdict: "ERROR",
+            coverageState: err.message,
+            gscConsoleUrl: `https://search.google.com/search-console/inspect?resource_id=${gscResource}&id=${encodeURIComponent(
+              cur,
+            )}`,
+          });
+        }
+        await new Promise(resolve => setTimeout(resolve, 200));
+      }
+    }
+
+    await Promise.all([worker(), worker()]);
+
+    const indexedCount = results.filter(r => r.indexed === true).length;
+    const notIndexedCount = results.filter(r => r.indexed === false).length;
+    const unknownCount = results.filter(r => r.indexed === null).length;
+
+    return {
+      connected: statusInfo.connected,
+      total: results.length,
+      indexedCount,
+      notIndexedCount,
+      unknownCount,
+      items: results,
+    };
+  }
+
   return {
     getStatus,
     getPages,
@@ -412,5 +479,7 @@ export function createGscService({ rootDir, storefrontUrl }) {
     getLowCtr,
     compareBeforeAfter,
     inspectUrl,
+    fetchSitemapUrls,
+    bulkInspectUrls,
   };
 }

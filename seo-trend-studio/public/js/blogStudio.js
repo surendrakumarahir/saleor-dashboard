@@ -5,6 +5,111 @@
 import { api } from "./api.js";
 import { escapeHtml } from "./trends.js";
 
+const SAFE_BLOG_TAGS = new Set([
+  "A",
+  "B",
+  "BLOCKQUOTE",
+  "BR",
+  "CAPTION",
+  "DIV",
+  "EM",
+  "FIGCAPTION",
+  "FIGURE",
+  "H2",
+  "H3",
+  "H4",
+  "HR",
+  "I",
+  "IMG",
+  "LI",
+  "OL",
+  "P",
+  "SECTION",
+  "SMALL",
+  "SPAN",
+  "STRONG",
+  "SUB",
+  "SUP",
+  "TABLE",
+  "TBODY",
+  "TD",
+  "TH",
+  "THEAD",
+  "TR",
+  "UL",
+]);
+const SAFE_BLOG_ATTRS = new Set([
+  "alt",
+  "colspan",
+  "height",
+  "href",
+  "rel",
+  "rowspan",
+  "src",
+  "target",
+  "title",
+  "width",
+]);
+
+function isSafeBlogUrl(value, isImage = false) {
+  const url = String(value || "").trim();
+  if (!url || url.startsWith("//")) return false;
+  if (url.startsWith("/") || (!isImage && url.startsWith("#"))) return true;
+  try {
+    const parsed = new URL(url, window.location.origin);
+    return (
+      parsed.protocol === "https:" ||
+      parsed.protocol === "http:" ||
+      (!isImage && parsed.protocol === "mailto:")
+    );
+  } catch {
+    return false;
+  }
+}
+
+function sanitizeBlogHtml(html) {
+  const template = document.createElement("template");
+  template.innerHTML = String(html || "");
+  const sanitizeChildren = parent => {
+    for (const node of [...parent.childNodes]) {
+      if (node.nodeType !== Node.ELEMENT_NODE) {
+        if (node.nodeType !== Node.TEXT_NODE) node.remove();
+        continue;
+      }
+      const element = node;
+      if (
+        ["SCRIPT", "STYLE", "IFRAME", "OBJECT", "EMBED", "SVG", "MATH", "FORM"].includes(
+          element.tagName,
+        )
+      ) {
+        element.remove();
+        continue;
+      }
+      if (!SAFE_BLOG_TAGS.has(element.tagName)) {
+        sanitizeChildren(element);
+        element.replaceWith(...element.childNodes);
+        continue;
+      }
+      for (const attr of [...element.attributes]) {
+        const name = attr.name.toLowerCase();
+        const safeUrl =
+          name === "href"
+            ? isSafeBlogUrl(attr.value)
+            : name === "src" && element.tagName === "IMG"
+              ? isSafeBlogUrl(attr.value, true)
+              : true;
+        if (!SAFE_BLOG_ATTRS.has(name) || name.startsWith("on") || !safeUrl)
+          element.removeAttribute(attr.name);
+      }
+      if (element.tagName === "A" && element.getAttribute("target") === "_blank")
+        element.setAttribute("rel", "noopener noreferrer");
+      sanitizeChildren(element);
+    }
+  };
+  sanitizeChildren(template.content);
+  return template.innerHTML;
+}
+
 export function createBlogStudioController({ $, state, showToast }) {
   let blogMetaLoaded = false;
   let currentOutline = [];
@@ -30,7 +135,8 @@ export function createBlogStudioController({ $, state, showToast }) {
       const authSelect = $("blogAuthorSelect");
       authSelect.innerHTML = `<option value="">-- Select Author --</option>`;
       const authors = data.authors || [];
-      const defaultAuthor = authors.find(a => /easytopick\s+editorial/i.test(a.displayName || "")) || authors[0];
+      const defaultAuthor =
+        authors.find(a => /easytopick\s+editorial/i.test(a.displayName || "")) || authors[0];
       authors.forEach(a => {
         const opt = document.createElement("option");
         opt.value = a.id;
@@ -53,13 +159,13 @@ export function createBlogStudioController({ $, state, showToast }) {
           <div class="product-info">
             <div class="product-name">${escapeHtml(p.title)}</div>
             <div class="product-sub">${escapeHtml(p.primaryCategory?.name || "General")} • /blogs/${escapeHtml(
-          p.slug,
-        )}</div>
+              p.slug,
+            )}</div>
           </div>
           <span class="score-badge ${isPub ? "score-high" : "score-mid"}">${escapeHtml(p.status)}</span>
         `;
         item.addEventListener("click", () => {
-          const url = `${state.health?.storefrontUrl || "https://easytopick.in"}/blogs/${p.slug}`;
+          const url = `${state.health?.storefrontChannelBase || "https://easytopick.in/india"}/blogs/${p.slug}`;
           $("btnPreviewBlog").href = url;
         });
         listEl.appendChild(item);
@@ -104,10 +210,13 @@ export function createBlogStudioController({ $, state, showToast }) {
       $("blogSeoTitle").value = res.seoTitle || "";
       $("blogSeoDesc").value = res.seoDescription || "";
       $("blogContentHtml").value = res.contentHtml || "";
-      $("blogContentPreview").innerHTML = res.contentHtml || "";
+      $("blogContentPreview").innerHTML = sanitizeBlogHtml(res.contentHtml || "");
       generatedBlogFaqs = Array.isArray(res.faqs) ? res.faqs : [];
 
-      showToast(`Full blog article generated (${res.source})`, "success");
+      showToast(
+        `Blog draft generated (${res.provenance?.provider || res.source}). Verify factual claims before publishing.`,
+        "success",
+      );
     } catch (err) {
       showToast(`Blog generation failed: ${err.message}`, "error");
     } finally {
@@ -141,11 +250,14 @@ export function createBlogStudioController({ $, state, showToast }) {
           ]
         : [];
 
+      const safeContentHtml = sanitizeBlogHtml(contentHtml);
+      $("blogContentHtml").value = safeContentHtml;
+      $("blogContentPreview").innerHTML = safeContentHtml;
       const res = await api.publishBlog({
         title,
         slug: $("blogSlug").value.trim(),
         excerpt: $("blogExcerpt").value.trim(),
-        contentHtml,
+        contentHtml: safeContentHtml,
         seoTitle: $("blogSeoTitle").value.trim(),
         seoDescription: $("blogSeoDesc").value.trim(),
         featuredImage: $("blogFeaturedImageUrl").value.trim(),
@@ -166,7 +278,9 @@ export function createBlogStudioController({ $, state, showToast }) {
       }
 
       showToast(
-        publishNow ? "Blog published live to Saleor & easytopick.in!" : "Blog saved as Draft in Saleor!",
+        publishNow
+          ? "Blog published live to Saleor & easytopick.in!"
+          : "Blog saved as Draft in Saleor!",
         "success",
       );
       await loadBlogMeta();
@@ -193,7 +307,7 @@ export function createBlogStudioController({ $, state, showToast }) {
     $("btnBlogModePreview").addEventListener("click", () => {
       $("btnBlogModePreview").classList.add("active");
       $("btnBlogModeCode").classList.remove("active");
-      $("blogContentPreview").innerHTML = $("blogContentHtml").value;
+      $("blogContentPreview").innerHTML = sanitizeBlogHtml($("blogContentHtml").value);
       $("blogContentPreview").classList.remove("hidden");
       $("blogContentHtml").classList.add("hidden");
     });
@@ -214,7 +328,7 @@ export function createBlogStudioController({ $, state, showToast }) {
         }
         const applied = await api.linkingApply(html, scan.suggestions);
         $("blogContentHtml").value = applied.updatedHtml;
-        $("blogContentPreview").innerHTML = applied.updatedHtml;
+        $("blogContentPreview").innerHTML = sanitizeBlogHtml(applied.updatedHtml);
         showToast(`Inserted ${applied.appliedCount} internal book link(s)!`, "success");
       } catch (err) {
         showToast(`Auto-link failed: ${err.message}`, "error");
@@ -249,7 +363,9 @@ export function createBlogStudioController({ $, state, showToast }) {
       }
     };
 
-    $("blogFeaturedImageUrl").addEventListener("input", e => syncImagePreview(e.target.value, true));
+    $("blogFeaturedImageUrl").addEventListener("input", e =>
+      syncImagePreview(e.target.value, true),
+    );
 
     // Upload Image from PC -> Preview first, or upload directly
     $("btnBlogUploadImage").addEventListener("click", () => $("blogImageFileInput").click());
@@ -264,7 +380,10 @@ export function createBlogStudioController({ $, state, showToast }) {
           $("blogFeaturedImageAlt").value = $("blogTopicTitle").value.trim() || file.name;
         }
         syncImagePreview(pendingGeneratedDataUrl, false);
-        showToast("Image preview loaded! Click 'Add & Upload This Image to Blog' to upload.", "info");
+        showToast(
+          "Image preview loaded! Click 'Add & Upload This Image to Blog' to upload.",
+          "info",
+        );
         e.target.value = "";
       };
       reader.readAsDataURL(file);
@@ -381,7 +500,10 @@ export function createBlogStudioController({ $, state, showToast }) {
               $("blogFeaturedImageAlt").value = $("blogTopicTitle").value.trim() || c.filename;
             }
             syncImagePreview(c.previewUrl, false);
-            showToast(`Selected local cover: ${c.filename}. Click 'Add & Upload' to upload to Saleor.`, "info");
+            showToast(
+              `Selected local cover: ${c.filename}. Click 'Add & Upload' to upload to Saleor.`,
+              "info",
+            );
           });
           grid.appendChild(card);
         });
@@ -416,7 +538,7 @@ export function createBlogStudioController({ $, state, showToast }) {
             $("blogSeoTitle").value = d.seoTitle || "";
             $("blogSeoDesc").value = d.seoDescription || "";
             $("blogContentHtml").value = d.contentHtml || "";
-            $("blogContentPreview").innerHTML = d.contentHtml || "";
+            $("blogContentPreview").innerHTML = sanitizeBlogHtml(d.contentHtml || "");
             generatedBlogFaqs = Array.isArray(d.faqs) ? d.faqs : [];
 
             await refreshLocalCovers();
@@ -429,7 +551,10 @@ export function createBlogStudioController({ $, state, showToast }) {
                 syncImagePreview(matched.previewUrl, false);
               }
             }
-            showToast(`Loaded "${d.title}"! Click 'Add & Upload' on cover, then Publish.`, "success");
+            showToast(
+              `Loaded "${d.title}"! Click 'Add & Upload' on cover, then Publish.`,
+              "success",
+            );
           });
           wrap.appendChild(btn);
         });
@@ -498,7 +623,8 @@ export function createBlogStudioController({ $, state, showToast }) {
       if (!currentBulkBlogJobId) return;
       const job = await api.bulkBlogStatus(currentBulkBlogJobId);
       bulkBlogResults = job.results || [];
-      $("bulkBlogProgressText").textContent = `${job.status.toUpperCase()} • ${job.completed}/${job.total} generated (${job.failed} failed)`;
+      $("bulkBlogProgressText").textContent =
+        `${job.status.toUpperCase()} • ${job.completed}/${job.total} generated (${job.failed} failed)`;
       renderBulkBlogTable();
       if (job.status === "running") {
         setTimeout(pollBulkBlogJob, 1500);
@@ -508,8 +634,8 @@ export function createBlogStudioController({ $, state, showToast }) {
     }
 
     $("btnBulkBlogStart").addEventListener("click", async () => {
-      const rawLines = $("bulkBlogTopicsInput").value
-        .split(/\r?\n/)
+      const rawLines = $("bulkBlogTopicsInput")
+        .value.split(/\r?\n/)
         .map(l => l.trim())
         .filter(Boolean);
       if (rawLines.length === 0) {

@@ -51,6 +51,7 @@ export function createPlatformTabsController({ $, state, showToast, onOpenPdpWit
             .join("")}
         </div>
       `;
+      $("btnGoogleDisconnect")?.classList.toggle("hidden", !s.googleOAuth?.connected);
     } catch (err) {
       box.innerHTML = `<span class="muted-text">${escapeHtml(err.message)}</span>`;
     } finally {
@@ -230,11 +231,13 @@ export function createPlatformTabsController({ $, state, showToast, onOpenPdpWit
         <div class="faq-list">
           ${(serp.competitors || [])
             .map(
-              c => `<div class="faq-item"><strong>[${escapeHtml(c.domain)}]</strong> ${escapeHtml(c.title)} ${c.priceInr ? `<span class="pill pill-ok">₹${c.priceInr}</span>` : ""}</div>`,
+              c =>
+                `<div class="faq-item"><strong>[${escapeHtml(c.domain)}]</strong> ${escapeHtml(c.title)} ${c.priceInr ? `<span class="pill pill-ok">₹${c.priceInr}</span>` : ""}</div>`,
             )
             .join("")}
         </div>
       `;
+      $("btnGoogleDisconnect")?.classList.toggle("hidden", !s.googleOAuth?.connected);
     } catch (err) {
       box.innerHTML = `<span class="muted-text">${escapeHtml(err.message)}</span>`;
     }
@@ -252,7 +255,9 @@ export function createPlatformTabsController({ $, state, showToast, onOpenPdpWit
     }`;
 
     const sevFilter = $("crawlSeverityFilter").value;
-    const issues = (report.issues || []).filter(i => sevFilter === "all" || i.severity === sevFilter);
+    const issues = (report.issues || []).filter(
+      i => sevFilter === "all" || i.severity === sevFilter,
+    );
 
     const tbody = $("crawlIssuesBody");
     tbody.innerHTML = "";
@@ -264,7 +269,11 @@ export function createPlatformTabsController({ $, state, showToast, onOpenPdpWit
     issues.forEach(iss => {
       const tr = document.createElement("tr");
       const sevClass =
-        iss.severity === "critical" ? "pill-warn" : iss.severity === "warning" ? "pill-warn" : "pill-neutral";
+        iss.severity === "critical"
+          ? "pill-warn"
+          : iss.severity === "warning"
+            ? "pill-warn"
+            : "pill-neutral";
       tr.innerHTML = `
         <td><span class="pill ${sevClass}">${escapeHtml(iss.severity)}</span></td>
         <td>${escapeHtml(iss.type)}</td>
@@ -290,20 +299,79 @@ export function createPlatformTabsController({ $, state, showToast, onOpenPdpWit
   // -------------------------------------------------------------------------
   async function loadAnalytics() {
     try {
-      const res = await api.getAnalyticsOverview();
+      const days = Number($("analyticsDays")?.value || 28);
+      const res = await api.getAnalyticsOverview(days);
       $("anOrdersCount").textContent = String(res.saleor?.ordersCount || 0);
-      $("anTotalRevenue").textContent = `₹${(res.saleor?.totalRevenueInr || 0).toLocaleString("en-IN")}`;
+      $("anTotalRevenue").textContent =
+        `₹${(res.saleor?.totalRevenueInr || 0).toLocaleString("en-IN")}`;
       $("anGscClicks").textContent = String(res.gsc?.clicks || 0);
-      $("anGa4Status").textContent = res.ga4?.configured ? "Connected" : "Not Set";
-      $("anAttributionNote").textContent = `${res.attributionNote} ${!res.ga4?.configured ? res.ga4?.setupNote : ""}`;
+      $("anGa4Status").textContent = res.ga4?.connected
+        ? Number(res.ga4.organicSessions || 0).toLocaleString("en-IN")
+        : "Not connected";
+      $("anOrganicRevenue").textContent = res.ga4?.connected
+        ? new Intl.NumberFormat("en-IN", {
+            style: "currency",
+            currency: res.ga4.currencyCode || "INR",
+            maximumFractionDigits: 0,
+          }).format(res.ga4.organicRevenue || 0)
+        : "—";
+      $("anOrganicPurchases").textContent = res.ga4?.connected
+        ? Number(res.ga4.ecommercePurchases || 0).toLocaleString("en-IN")
+        : "—";
+      $("anDateRange").textContent =
+        `${res.range?.startDate || ""} to ${res.range?.endDate || ""} • Google Search Console data is typically delayed by about 2 days.`;
+      const setup = !res.ga4?.configured
+        ? res.ga4?.setupNote
+        : res.ga4?.error
+          ? `GA4 error: ${res.ga4.error}`
+          : "";
+      const nonInr = Object.entries(res.saleor?.revenueByCurrency || {})
+        .filter(([currency]) => currency !== "INR")
+        .map(([currency, amount]) => `${currency} ${amount.toLocaleString("en-IN")}`);
+      const salesNote = res.saleor?.truncated
+        ? "Saleor order results hit the 5,000-order safety cap."
+        : res.saleor?.error
+          ? `Saleor error: ${res.saleor.error}`
+          : "Saleor gross order value excludes canceled, expired, and returned orders; it is not refund-adjusted accounting revenue.";
+      const gscNote = res.gsc?.error ? `GSC error: ${res.gsc.error}` : "";
+      $("anAttributionNote").textContent =
+        `${res.attributionNote} ${salesNote} ${gscNote} ${setup} ${nonInr.length ? `Other Saleor currencies: ${nonInr.join(", ")}.` : ""}`;
 
       const tbody = $("anTopProductsBody");
       tbody.innerHTML = "";
       (res.saleor?.topProducts || []).forEach(p => {
         const tr = document.createElement("tr");
-        tr.innerHTML = `<td>${escapeHtml(p.name)}</td><td>${p.units}</td><td>₹${Math.round(p.revenueInr).toLocaleString("en-IN")}</td>`;
+        const formattedRevenue = new Intl.NumberFormat("en-IN", {
+          style: "currency",
+          currency: p.currency || "INR",
+          maximumFractionDigits: 0,
+        }).format(p.revenue || 0);
+        tr.innerHTML = `<td>${escapeHtml(p.name)}</td><td>${Number(p.units || 0).toLocaleString("en-IN")}</td><td>${escapeHtml(formattedRevenue)}</td>`;
         tbody.appendChild(tr);
       });
+      if (!tbody.children.length)
+        tbody.innerHTML = `<tr><td colspan="3" class="empty-state">No Saleor order data for this date range or account.</td></tr>`;
+
+      const landingBody = $("anLandingPagesBody");
+      landingBody.innerHTML = "";
+      (res.ga4?.landingPages || []).forEach(page => {
+        const tr = document.createElement("tr");
+        const revenue = new Intl.NumberFormat("en-IN", {
+          style: "currency",
+          currency: res.ga4.currencyCode || "INR",
+          maximumFractionDigits: 0,
+        }).format(page.purchaseRevenue || 0);
+        tr.innerHTML = `<td class="gsc-url-cell" title="${escapeHtml(page.landingPage)}">${escapeHtml(page.landingPage)}</td><td>${Number(page.sessions || 0).toLocaleString("en-IN")}</td><td>${Number(page.purchases || 0).toLocaleString("en-IN")}</td><td>${escapeHtml(revenue)}</td>`;
+        landingBody.appendChild(tr);
+      });
+      if (!landingBody.children.length) {
+        const message = res.ga4?.error
+          ? `GA4 unavailable: ${res.ga4.error}`
+          : res.ga4?.configured
+            ? "No GA4 organic landing page data for this period."
+            : "Connect GA4 to load organic landing page data.";
+        landingBody.innerHTML = `<tr><td colspan="4" class="empty-state">${escapeHtml(message)}</td></tr>`;
+      }
     } catch (err) {
       showToast(`Analytics failed: ${err.message}`, "error");
     }
@@ -347,14 +415,16 @@ export function createPlatformTabsController({ $, state, showToast, onOpenPdpWit
       });
 
       const hist = $("autoHistoryList");
-      hist.innerHTML = (data.history || [])
-        .slice(0, 12)
-        .map(
-          h => `<div class="faq-item"><strong>${escapeHtml(h.ruleName)}</strong> (${escapeHtml(
-            h.status,
-          )})<div class="muted-text">${escapeHtml(h.summary)}</div></div>`,
-        )
-        .join("") || `<span class="muted-text">No execution history yet.</span>`;
+      hist.innerHTML =
+        (data.history || [])
+          .slice(0, 12)
+          .map(
+            h =>
+              `<div class="faq-item"><strong>${escapeHtml(h.ruleName)}</strong> (${escapeHtml(
+                h.status,
+              )})<div class="muted-text">${escapeHtml(h.summary)}</div></div>`,
+          )
+          .join("") || `<span class="muted-text">No execution history yet.</span>`;
     } catch (err) {
       showToast(err.message, "error");
     }
@@ -376,14 +446,14 @@ export function createPlatformTabsController({ $, state, showToast, onOpenPdpWit
       res.items.forEach(item => {
         const tr = document.createElement("tr");
         tr.innerHTML = `
-          <td><strong>${escapeHtml(item.entityName || item.entityId)}</strong><div class="muted-text">${escapeHtml(item.source)}</div></td>
+          <td><strong>${escapeHtml(item.entityName || item.entityId)}</strong><div class="muted-text">${escapeHtml(item.source)} · ${escapeHtml(item.actor || "unknown actor")}</div><div class="muted-text">${new Date(item.createdAt).toLocaleString("en-IN")}</div></td>
           <td class="muted-text">${escapeHtml(item.previousMetadata?.seoTitle || "—")}</td>
           <td>${escapeHtml(item.newMetadata?.seoTitle || "—")}</td>
-          <td><span class="pill ${item.approvalStatus === "approved" ? "pill-ok" : "pill-warn"}">${escapeHtml(item.approvalStatus)}</span></td>
+          <td><span class="pill ${item.approvalStatus === "approved" ? "pill-ok" : "pill-warn"}">${escapeHtml(item.approvalStatus)}</span><div class="muted-text">Publish: ${escapeHtml(item.publishingStatus || "draft")}</div>${item.error || item.rollbackError ? `<div class="muted-text">${escapeHtml(item.error || item.rollbackError)}</div>` : ""}</td>
           <td>
             <div class="header-actions">
               ${item.approvalStatus === "pending" ? `<button class="btn btn-primary btn-xs btn-app-ok" type="button">Approve</button><button class="btn btn-ghost btn-xs btn-app-rej" type="button">Reject</button>` : ""}
-              ${item.publishingStatus === "published" ? `<button class="btn btn-secondary btn-xs btn-app-rb" type="button">Rollback</button>` : ""}
+              ${item.rollbackAvailable ? `<button class="btn btn-secondary btn-xs btn-app-rb" type="button">Rollback</button>` : ""}
             </div>
           </td>
         `;
@@ -397,9 +467,22 @@ export function createPlatformTabsController({ $, state, showToast, onOpenPdpWit
           loadApprovals();
         });
         tr.querySelector(".btn-app-rb")?.addEventListener("click", async () => {
-          await api.rollbackChange(item.id);
-          showToast("Rolled back to previous metadata!", "success");
-          loadApprovals();
+          const button = tr.querySelector(".btn-app-rb");
+          button.disabled = true;
+          try {
+            const result = await api.rollbackChange(item.id);
+            showToast(
+              result.item?.publishingStatus === "rolled_back"
+                ? "Product snapshot restored."
+                : "Rollback applied; check the change record for status.",
+              result.item?.publishingStatus === "rolled_back" ? "success" : "info",
+            );
+            await loadApprovals();
+          } catch (err) {
+            showToast(err.message, "error");
+          } finally {
+            button.disabled = false;
+          }
         });
         tbody.appendChild(tr);
       });
@@ -419,17 +502,62 @@ export function createPlatformTabsController({ $, state, showToast, onOpenPdpWit
         <div><strong>Storefront:</strong> ${escapeHtml(s.storefrontUrl)}</div>
         <div><strong>Gemini Model:</strong> ${escapeHtml(s.geminiModel)} (${s.hasGeminiKey ? "Configured" : "Not Set"})</div>
         <div><strong>SerpApi:</strong> ${s.hasSerpApiKey ? "Configured" : "Not Set"}</div>
+        <div><strong>Google OAuth (Sign in with Google):</strong> ${
+          s.googleOAuth?.connected
+            ? `Connected (${escapeHtml(s.googleOAuth.email || "Google Account")}) • GSC: ${escapeHtml(
+                s.googleOAuth.gscSiteUrl || "Auto",
+              )} • GA4: ${escapeHtml(s.googleOAuth.ga4PropertyId || "Auto")}`
+            : s.googleOAuth?.oauthClientConfigured
+              ? "Ready — Click 'Sign in with Google'"
+              : "Add GOOGLE_OAUTH_CLIENT_ID & GOOGLE_OAUTH_CLIENT_SECRET in .env"
+        }</div>
         <div><strong>Google Search Console:</strong> ${s.gscConnected ? "Connected" : "Not Connected"}</div>
-        <div><strong>GA4 Property:</strong> ${s.ga4Configured ? "Connected" : "Not Set"}</div>
-        <div class="muted-text" style="margin-top:6px">Backups: ${(s.backups || []).join(", ") || "None yet"}</div>
+        <div><strong>GA4 Property:</strong> ${s.ga4Configured ? "Configured" : "Not Set"}</div>
+        <div class="muted-text" style="margin-top:6px">Backups (newest first, up to 30 retained):</div>
+        <div class="faq-list">${(s.backups || []).map(id => `<div class="faq-item"><code>${escapeHtml(id)}</code><button class="btn btn-secondary btn-xs btn-restore-backup" data-backup-id="${escapeHtml(id)}" type="button">Restore</button></div>`).join("") || "<span class='muted-text'>No backups yet.</span>"}</div>
       `;
+      $("btnGoogleDisconnect")?.classList.toggle("hidden", !s.googleOAuth?.connected);
     } catch (err) {
       showToast(err.message, "error");
     }
   }
 
+  function openGoogleSignIn() {
+    api
+      .googleOAuthStatus()
+      .then(st => {
+        if (!st.oauthClientConfigured) {
+          showToast(
+            "Add GOOGLE_OAUTH_CLIENT_ID & GOOGLE_OAUTH_CLIENT_SECRET in .env first (redirect URI: http://localhost:9010/api/google/oauth/callback).",
+            "error",
+          );
+          return;
+        }
+        window.open("/api/google/oauth/start", "google_oauth_popup", "width=520,height=640");
+      })
+      .catch(err => showToast(err.message, "error"));
+  }
+
   function init() {
     $("btnRunAgent")?.addEventListener("click", runAiAgent);
+    $("btnGoogleSignInGsc")?.addEventListener("click", openGoogleSignIn);
+    $("btnGoogleSignInSettings")?.addEventListener("click", openGoogleSignIn);
+    $("btnGoogleDisconnect")?.addEventListener("click", async () => {
+      await api.googleOAuthDisconnect();
+      showToast("Disconnected Google account.", "info");
+      loadSettings();
+    });
+
+    window.addEventListener("message", ev => {
+      if (ev.data?.type === "GOOGLE_OAUTH_CONNECTED") {
+        showToast(
+          `Connected Google (${ev.data.data?.email || "OK"})! GSC & GA4 ready.`,
+          "success",
+        );
+        loadSettings();
+        loadAnalytics();
+      }
+    });
 
     $("btnRkAdd")?.addEventListener("click", async () => {
       const kw = $("rkInputKw").value.trim();
@@ -464,10 +592,28 @@ export function createPlatformTabsController({ $, state, showToast, onOpenPdpWit
       btn.textContent = "Crawling...";
       try {
         const urlsRaw = $("crawlSeedUrls").value.trim();
-        const urls = urlsRaw ? urlsRaw.split(/\n+/).map(u => u.trim()).filter(Boolean) : [];
-        const report = await api.crawlerRun({ urls, maxPages: parseInt($("crawlMaxPages").value || "15", 10) });
-        renderCrawlerReport(report);
-        showToast(`Crawled ${report.pagesCrawled} page(s)!`, "success");
+        const urls = urlsRaw
+          ? urlsRaw
+              .split(/\n+/)
+              .map(u => u.trim())
+              .filter(Boolean)
+          : [];
+        const started = await api.crawlerRun({
+          urls,
+          maxPages: parseInt($("crawlMaxPages").value || "15", 10),
+        });
+        let job = started;
+        while (job.status === "running") {
+          const progress = job.progress || { visited: 0, limit: 0 };
+          btn.textContent = `Crawling ${progress.visited}/${progress.limit}...`;
+          $("crawlStatsSummary").textContent =
+            `Visited ${progress.visited}/${progress.limit} page(s)${progress.currentUrl ? ` • ${progress.currentUrl}` : ""}`;
+          await new Promise(resolve => setTimeout(resolve, 800));
+          job = await api.crawlerStatus(started.jobId);
+        }
+        if (job.status !== "completed") throw new Error(job.error || "Technical crawl failed.");
+        renderCrawlerReport(job.report);
+        showToast(`Crawled ${job.report.pagesCrawled} page(s)!`, "success");
       } catch (err) {
         showToast(`Crawl failed: ${err.message}`, "error");
       } finally {
@@ -482,20 +628,50 @@ export function createPlatformTabsController({ $, state, showToast, onOpenPdpWit
 
     $("btnLoadClusters")?.addEventListener("click", async () => {
       const res = await api.getTopicClusters();
-      $("clustersList").innerHTML = (res.clusters || [])
-        .map(
-          c => `<div class="faq-item"><strong>Pillar: ${escapeHtml(c.pillarName)}</strong><div class="muted-text">${c.products.length} books • ${c.supportingBlogs.length} blogs</div></div>`,
-        )
-        .join("") || `<span class="muted-text">No clusters found.</span>`;
+      $("clustersList").innerHTML =
+        (res.clusters || [])
+          .map(
+            c =>
+              `<div class="faq-item"><strong>Pillar: ${escapeHtml(c.pillarName)}</strong><div class="muted-text">${c.products.length} books • ${c.supportingBlogs.length} blogs</div></div>`,
+          )
+          .join("") || `<span class="muted-text">No clusters found.</span>`;
     });
 
     $("appFilterSelect")?.addEventListener("change", loadApprovals);
     $("btnAppRefresh")?.addEventListener("click", loadApprovals);
 
     $("btnCreateBackup")?.addEventListener("click", async () => {
-      const res = await api.createBackup();
-      showToast(`Backup created (${res.filesCount} files)`, "success");
-      loadSettings();
+      try {
+        const res = await api.createBackup();
+        showToast(`Backup created (${res.filesCount} files)`, "success");
+        loadSettings();
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+
+    $("analyticsDays")?.addEventListener("change", loadAnalytics);
+    $("setInfoBox")?.addEventListener("click", async event => {
+      const button = event.target.closest(".btn-restore-backup");
+      if (!button) return;
+      const backupId = button.dataset.backupId;
+      if (
+        !backupId ||
+        !window.confirm(
+          `Restore backup ${backupId}? Current SEO Studio JSON data will first be saved as a safety backup.`,
+        )
+      )
+        return;
+      button.disabled = true;
+      try {
+        const result = await api.restoreBackup(backupId);
+        showToast(`Backup restored. Safety backup: ${result.safetyBackupId}`, "success");
+        await loadSettings();
+      } catch (err) {
+        showToast(`Restore failed: ${err.message}`, "error");
+      } finally {
+        button.disabled = false;
+      }
     });
   }
 

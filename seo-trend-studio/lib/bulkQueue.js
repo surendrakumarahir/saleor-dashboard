@@ -13,7 +13,11 @@ function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-export function createBulkQueueService({ fetchProductsByIds, generateSeoForProduct, publishProduct }) {
+export function createBulkQueueService({
+  fetchProductsByIds,
+  generateSeoForProduct,
+  publishProduct,
+}) {
   const activeControllers = new Map();
 
   function loadJobs() {
@@ -79,7 +83,10 @@ export function createBulkQueueService({ fetchProductsByIds, generateSeoForProdu
               : generated.seoDescription;
 
           const titleLower = (finalSeoTitle || "").toLowerCase();
-          if (batchTitles.has(titleLower) || (existingTitles.has(titleLower) && finalSeoTitle !== product.seoTitle)) {
+          if (
+            batchTitles.has(titleLower) ||
+            (existingTitles.has(titleLower) && finalSeoTitle !== product.seoTitle)
+          ) {
             validation.errors.push("Duplicate SEO Title detected in catalog/batch");
             validation.valid = false;
           }
@@ -92,6 +99,10 @@ export function createBulkQueueService({ fetchProductsByIds, generateSeoForProdu
             old: {
               seoTitle: product.seoTitle || "",
               seoDescription: product.seoDescription || "",
+              description: product.description || "",
+              seo_keywords: product.metaMap?.seo_keywords ?? "[]",
+              exam_tags: product.metaMap?.exam_tags ?? "[]",
+              faqs: product.metaMap?.faqs ?? "[]",
             },
             draft: {
               seoTitle: finalSeoTitle || "",
@@ -205,6 +216,8 @@ export function createBulkQueueService({ fetchProductsByIds, generateSeoForProdu
             examTags: item.edits?.examTags || [],
             faqs: item.edits?.faqs || [],
             seoKeywords: item.edits?.examTags || [],
+            previousMetadata: item.previousMetadata || {},
+            provenance: item.provenance || null,
           },
           token,
         );

@@ -3,7 +3,7 @@
  */
 
 import crypto from "crypto";
-import { readJsonFile, writeJsonSerialized } from "./storage.js";
+import { readJsonFile, updateJsonSerialized } from "./storage.js";
 
 const APPROVALS_FILE = "approvals.json";
 
@@ -11,16 +11,22 @@ function loadStore() {
   return readJsonFile(APPROVALS_FILE, { items: [] });
 }
 
-async function saveStore(store) {
-  await writeJsonSerialized(APPROVALS_FILE, store, 1);
-}
-
 export function listApprovals(filterStatus = "all") {
   const store = loadStore();
   const items = Array.isArray(store.items) ? store.items : [];
   const filtered =
     filterStatus === "all" ? items : items.filter(i => i.approvalStatus === filterStatus);
-  return filtered.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  return filtered
+    .map(item => ({
+      ...item,
+      rollbackAvailable:
+        ["published", "partial"].includes(item.publishingStatus) &&
+        item.entityType === "product" &&
+        ["seoTitle", "seoDescription"].every(key =>
+          Object.hasOwn(item.previousMetadata || {}, key),
+        ),
+    }))
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 }
 
 export async function recordChange({
@@ -33,8 +39,9 @@ export async function recordChange({
   approvalStatus = "pending",
   publishingStatus = "draft",
   error = null,
+  actor = "local operator",
+  provenance = null,
 }) {
-  const store = loadStore();
   const entry = {
     id: `chg_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`,
     entityId,
@@ -46,28 +53,43 @@ export async function recordChange({
     approvalStatus, // pending | approved | rejected | rolled_back
     publishingStatus, // draft | published | failed | rolled_back
     error,
+    actor,
+    provenance,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
 
-  store.items.unshift(entry);
-  if (store.items.length > 500) store.items = store.items.slice(0, 500);
-  await saveStore(store);
+  await updateJsonSerialized(
+    APPROVALS_FILE,
+    store => {
+      store.items = Array.isArray(store.items) ? store.items : [];
+      store.items.unshift(entry);
+      if (store.items.length > 500) store.items = store.items.slice(0, 500);
+      return store;
+    },
+    { items: [] },
+    1,
+  );
   return entry;
 }
 
 export async function updateApprovalStatus(id, updates) {
-  const store = loadStore();
-  const idx = store.items.findIndex(i => i.id === id);
-  if (idx === -1) return null;
-
-  store.items[idx] = {
-    ...store.items[idx],
-    ...updates,
-    updatedAt: new Date().toISOString(),
-  };
-  await saveStore(store);
-  return store.items[idx];
+  let updatedItem = null;
+  await updateJsonSerialized(
+    APPROVALS_FILE,
+    store => {
+      store.items = Array.isArray(store.items) ? store.items : [];
+      const idx = store.items.findIndex(i => i.id === id);
+      if (idx !== -1) {
+        store.items[idx] = { ...store.items[idx], ...updates, updatedAt: new Date().toISOString() };
+        updatedItem = store.items[idx];
+      }
+      return store;
+    },
+    { items: [] },
+    1,
+  );
+  return updatedItem;
 }
 
 export function getApprovalById(id) {

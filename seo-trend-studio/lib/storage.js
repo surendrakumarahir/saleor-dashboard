@@ -64,7 +64,33 @@ export function writeJsonSerialized(filename, data, schemaVersion = 1) {
   return next;
 }
 
-export function createDataBackup() {
+/** Serialize read-modify-write operations as one unit to prevent lost updates. */
+export function updateJsonSerialized(filename, updater, fallback = null, schemaVersion = 1) {
+  const prev = WRITE_QUEUES.get(filename) || Promise.resolve();
+  const next = prev
+    .catch(() => {})
+    .then(async () => {
+      const current = readJsonFile(filename, fallback);
+      const updated = await updater(current);
+      const legacyFiles = new Set(["jobs.json", "drafts.json", "gsc-cache.json"]);
+      writeJsonAtomic(
+        filename,
+        legacyFiles.has(filename)
+          ? updated
+          : {
+              _schemaVersion: schemaVersion,
+              updatedAt: new Date().toISOString(),
+              payload: updated,
+            },
+      );
+      return updated;
+    });
+  WRITE_QUEUES.set(filename, next);
+  return next;
+}
+
+export async function createDataBackup() {
+  await Promise.allSettled([...WRITE_QUEUES.values()]);
   ensureDir(DATA_DIR);
   ensureDir(BACKUP_DIR);
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
@@ -75,7 +101,51 @@ export function createDataBackup() {
   for (const f of files) {
     fs.copyFileSync(path.join(DATA_DIR, f), path.join(targetDir, f));
   }
-  return { backupId: stamp, filesCount: files.length, path: targetDir };
+  // Keep the newest 30 snapshots so repeated manual backups cannot fill the disk indefinitely.
+  const oldBackups = fs
+    .readdirSync(BACKUP_DIR, { withFileTypes: true })
+    .filter(item => item.isDirectory())
+    .map(item => item.name)
+    .sort()
+    .reverse()
+    .slice(30);
+  for (const oldId of oldBackups)
+    fs.rmSync(path.join(BACKUP_DIR, oldId), { recursive: true, force: true });
+  return { backupId: stamp, filesCount: files.length };
+}
+
+export async function restoreDataBackup(backupId) {
+  await Promise.allSettled([...WRITE_QUEUES.values()]);
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/.test(String(backupId || ""))) {
+    throw new Error("Invalid backup id.");
+  }
+  const targetDir = path.resolve(BACKUP_DIR, backupId);
+  if (!targetDir.startsWith(`${BACKUP_DIR}${path.sep}`) || !fs.existsSync(targetDir)) {
+    throw new Error("Backup not found.");
+  }
+  const files = fs
+    .readdirSync(targetDir)
+    .filter(file => /^[a-z0-9][a-z0-9._-]*\.json$/i.test(file));
+  if (files.length === 0) throw new Error("Backup does not contain any JSON data files.");
+  const payloads = files.map(file => [file, fs.readFileSync(path.join(targetDir, file))]);
+  const safetyBackup = await createDataBackup();
+  const restored = new Set(files);
+  for (const existing of fs
+    .readdirSync(DATA_DIR)
+    .filter(file => file.endsWith(".json") && !restored.has(file))) {
+    fs.rmSync(path.join(DATA_DIR, existing), { force: true });
+  }
+  for (const [file, payload] of payloads) {
+    const target = path.join(DATA_DIR, file);
+    const temp = `${target}.${process.pid}.restore.tmp`;
+    fs.writeFileSync(temp, payload);
+    fs.renameSync(temp, target);
+  }
+  return {
+    restoredBackupId: backupId,
+    safetyBackupId: safetyBackup.backupId,
+    filesCount: files.length,
+  };
 }
 
 export function listDataBackups() {

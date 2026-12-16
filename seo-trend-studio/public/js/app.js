@@ -2,7 +2,7 @@
  * Main Controller for SEO & Trend Studio (easytopick.in)
  */
 
-import { api, getSavedToken, saveToken } from "./api.js";
+import { api } from "./api.js";
 import {
   calculateSeoScore,
   extractPlainTextFromEditorJs,
@@ -44,6 +44,8 @@ const state = {
   indexStatusById: {},
   faqs: [],
   blogs: [],
+  lastPdpProvenance: null,
+  bookInputSources: {},
 };
 
 const $ = id => document.getElementById(id);
@@ -58,6 +60,8 @@ function showToast(message, type = "info") {
   const container = $("toastContainer");
   const el = document.createElement("div");
   el.className = `toast ${type}`;
+  el.setAttribute("role", "status");
+  el.setAttribute("aria-live", type === "error" ? "assertive" : "polite");
   el.textContent = message;
   container.appendChild(el);
   setTimeout(() => el.remove(), 4000);
@@ -80,10 +84,12 @@ async function loadHealth() {
     const h = await api.health();
     state.health = h;
 
-    const hasToken = Boolean(getSavedToken());
+    const session = await api.authSession();
+    const hasToken = Boolean(session.authenticated);
     const saleorEl = $("statusSaleor");
     saleorEl.textContent = hasToken ? "Saleor: Connected" : "Saleor: Not Connected";
     saleorEl.className = `pill ${hasToken ? "pill-ok" : "pill-warn"}`;
+    $("btnLogout").classList.toggle("hidden", !hasToken);
 
     const aiEl = $("statusAi");
     if (h.hasGeminiKey) {
@@ -129,7 +135,6 @@ async function handleLogin(useEnv = false) {
       ? { useEnv: true }
       : { email: $("authEmail").value.trim(), password: $("authPassword").value };
     const data = await api.login(payload);
-    saveToken(data.token);
     closeAuthModal();
     showToast(`Logged in as ${data.user?.email || "Staff"}`, "success");
     await loadHealth();
@@ -189,8 +194,8 @@ function renderProductList() {
       <div class="product-info">
         <div class="product-name">${escapeHtml(product.name)}</div>
         <div class="product-sub">${escapeHtml(product.category?.name || "Uncategorized")} • /${escapeHtml(
-      product.slug,
-    )}</div>
+          product.slug,
+        )}</div>
       </div>
       ${idxBadge}
       <span class="score-badge ${scoreClass}">${score}</span>
@@ -213,6 +218,14 @@ function getAttributeValue(product, slugHints) {
 
 async function selectProduct(product) {
   state.selectedProduct = product;
+  state.bookInputSources = {
+    bookTitle: "Saleor catalog",
+    author: "Saleor catalog",
+    edition: "Saleor catalog",
+    isbn: "Saleor catalog",
+    publisher: "Saleor catalog",
+    price: "Saleor catalog pricing",
+  };
   renderProductList();
 
   $("ctxBookTitle").value = product.name || "";
@@ -235,9 +248,9 @@ async function selectProduct(product) {
   state.selectedKeywords = parseJsonMeta(product.metaMap?.seo_keywords, []);
   state.blogs = [];
 
-  const storefrontUrl = state.health?.storefrontUrl || "https://easytopick.in";
-  $("btnPreviewStorefront").href = `${storefrontUrl}/products/${product.slug}`;
-  $("activeContextLabel").textContent = `Selected PDP: /products/${product.slug}`;
+  const storefrontBase = state.health?.storefrontChannelBase || "https://easytopick.in/india";
+  $("btnPreviewStorefront").href = `${storefrontBase}/products/${product.slug}`;
+  $("activeContextLabel").textContent = `Selected PDP: /india/products/${product.slug}`;
 
   renderFaqEditor();
   renderSelectedKwTray();
@@ -299,11 +312,12 @@ async function exploreKeyword(query) {
   }
 
   $("activeContextLabel").textContent = `Exploring India trends for: "${clean}"`;
-  $("btnGoogleTrendsLink").href = `https://trends.google.com/trends/explore?geo=IN&q=${encodeURIComponent(
-    clean,
-  )}`;
-  $("autocompleteContainer").innerHTML = `<span class="muted-text">Fetching India suggestions...</span>`;
-  $("trendsContainer").innerHTML = `<span class="muted-text">Fetching Google Trends (geo=IN)...</span>`;
+  $("btnGoogleTrendsLink").href =
+    `https://trends.google.com/trends/explore?geo=IN&q=${encodeURIComponent(clean)}`;
+  $("autocompleteContainer").innerHTML =
+    `<span class="muted-text">Fetching India suggestions...</span>`;
+  $("trendsContainer").innerHTML =
+    `<span class="muted-text">Fetching Google Trends (geo=IN)...</span>`;
 
   try {
     const [autoRes, trendsRes] = await Promise.all([
@@ -400,9 +414,12 @@ async function handleGenerateAI() {
       edition: $("ctxEdition").value.trim(),
       category: state.selectedProduct?.category?.name || "Books",
       price: $("ctxPrice").value.trim(),
+      isbn: $("ctxIsbn").value.trim(),
+      publisher: $("ctxPublisher").value.trim(),
       slug: state.selectedProduct?.slug || "",
       keywords: state.selectedKeywords,
       competitors: state.competitors,
+      fieldSources: state.bookInputSources,
     });
 
     $("editSeoTitle").value = res.seoTitle || "";
@@ -411,6 +428,16 @@ async function handleGenerateAI() {
     $("editHighlights").value = res.highlights || "";
     state.faqs = res.faqs || [];
     state.blogs = res.blogs || [];
+
+    const provenance = res.provenance || {};
+    state.lastPdpProvenance = provenance;
+    const generationInfo = $("aiGenerationInfo");
+    generationInfo.classList.remove("hidden");
+    const validationErrors = res.validation?.errors || [];
+    const inputSources = Object.entries(provenance.fieldSources || {})
+      .map(([field, source]) => `${field}: ${source}`)
+      .join("; ");
+    generationInfo.textContent = `Draft source: ${provenance.provider || res.source || "unknown"} · Prompt ${provenance.promptVersion || "unknown"} · Inputs supplied: ${(provenance.inputFieldsProvided || []).join(", ") || "none"}${inputSources ? ` · Sources: ${inputSources}` : ""}. Inputs and generated claims have not been independently verified.${validationErrors.length ? ` Review: ${validationErrors.join("; ")}` : " Output checks passed."}`;
 
     renderFaqEditor();
     renderBlogIdeas($("blogIdeasContainer"), state.blogs, copyToClipboard, blog =>
@@ -459,12 +486,17 @@ function updateSerpAndScore() {
   dCounter.className = `char-counter ${dLen >= 130 && dLen <= 165 ? "good" : dLen > 0 ? "warn" : ""}`;
 
   // SERP Preview
-  const storefrontUrl = state.health?.storefrontUrl || "https://easytopick.in";
+  const storefrontBase = state.health?.storefrontChannelBase || "https://easytopick.in/india";
   const slug =
     state.selectedProduct?.slug ||
-    ($("ctxBookTitle").value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-") || "book-slug");
-  $("serpUrl").textContent = `${storefrontUrl}/products/${slug}`;
-  $("serpTitle").textContent = seoTitle.trim() || `${$("ctxBookTitle").value || "Book Title"} | EasyToPick`;
+    $("ctxBookTitle")
+      .value.trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-") ||
+    "book-slug";
+  $("serpUrl").textContent = `${storefrontBase}/products/${slug}`;
+  $("serpTitle").textContent =
+    seoTitle.trim() || `${$("ctxBookTitle").value || "Book Title"} | EasyToPick`;
   $("serpDesc").textContent =
     seoDescription.trim() || "Meta description preview will appear here as you type...";
 
@@ -526,6 +558,15 @@ async function handlePublish() {
       seoKeywords: state.selectedKeywords,
       examTags,
       faqs: state.faqs.filter(f => f.question?.trim() && f.answer?.trim()),
+      previousMetadata: {
+        seoTitle: state.selectedProduct.seoTitle || "",
+        seoDescription: state.selectedProduct.seoDescription || "",
+        description: state.selectedProduct.description || "",
+        seo_keywords: state.selectedProduct.metaMap?.seo_keywords ?? "[]",
+        exam_tags: state.selectedProduct.metaMap?.exam_tags ?? "[]",
+        faqs: state.selectedProduct.metaMap?.faqs ?? "[]",
+      },
+      provenance: state.lastPdpProvenance || null,
     });
 
     const syncRes = await api.syncStorefront(state.selectedProduct.slug);
@@ -554,15 +595,44 @@ function initEvents() {
   $("btnSaveToken").addEventListener("click", async () => {
     const token = $("authTokenInput").value.trim();
     if (!token) return;
-    saveToken(token);
-    closeAuthModal();
-    await loadHealth();
+    try {
+      await api.useSaleorToken(token);
+      $("authTokenInput").value = "";
+      closeAuthModal();
+      await loadHealth();
+    } catch (err) {
+      showToast(`Saleor token rejected: ${err.message}`, "error");
+    }
+  });
+  $("btnLogout").addEventListener("click", async () => {
+    try {
+      await api.logout();
+      state.products = [];
+      renderProductList();
+      await loadHealth();
+      showToast("Saleor session ended.", "success");
+    } catch (err) {
+      showToast(`Logout failed: ${err.message}`, "error");
+    }
+  });
+  [
+    ["ctxBookTitle", "bookTitle"],
+    ["ctxAuthor", "author"],
+    ["ctxEdition", "edition"],
+    ["ctxIsbn", "isbn"],
+    ["ctxPublisher", "publisher"],
+    ["ctxPrice", "price"],
+  ].forEach(([id, field]) => {
+    $(id).addEventListener("input", () => {
+      state.bookInputSources[field] = "Manual input";
+    });
   });
 
   $("btnExploreCustom").addEventListener("click", () => {
     const q = $("customKeywordInput").value.trim();
     if (!q) return;
     state.selectedProduct = null;
+    state.bookInputSources = { bookTitle: "Manual input" };
     $("ctxBookTitle").value = q;
     renderProductList();
     exploreKeyword(q);
@@ -581,7 +651,9 @@ function initEvents() {
   $("auditFilterPills").addEventListener("click", e => {
     const btn = e.target.closest(".filter-pill");
     if (!btn) return;
-    document.querySelectorAll("#auditFilterPills .filter-pill").forEach(b => b.classList.remove("active"));
+    document
+      .querySelectorAll("#auditFilterPills .filter-pill")
+      .forEach(b => b.classList.remove("active"));
     btn.classList.add("active");
     state.auditFilter = btn.dataset.filter;
     renderProductList();
@@ -590,7 +662,9 @@ function initEvents() {
   $("kwCategoryPills").addEventListener("click", e => {
     const btn = e.target.closest(".filter-pill");
     if (!btn) return;
-    document.querySelectorAll("#kwCategoryPills .filter-pill").forEach(b => b.classList.remove("active"));
+    document
+      .querySelectorAll("#kwCategoryPills .filter-pill")
+      .forEach(b => b.classList.remove("active"));
     btn.classList.add("active");
     state.kwCategory = btn.dataset.kwcat;
     renderAutocomplete();
@@ -673,17 +747,28 @@ function initEvents() {
     try {
       const res = await api.verifyIsbn(isbn);
       if (!res.found) {
-        $("isbnVerifyStatus").textContent = "No matching book found on Google Books or Open Library.";
+        $("isbnVerifyStatus").textContent =
+          "No matching book found on Google Books or Open Library.";
         return;
       }
       const m = res.merged;
+      const isbnSource = `ISBN cross-check (${res.sources.join(" + ")}; ${res.confidenceScore}% confidence)`;
+      state.bookInputSources = {
+        ...state.bookInputSources,
+        bookTitle: isbnSource,
+        author: isbnSource,
+        edition: isbnSource,
+        publisher: isbnSource,
+      };
       if (m.title && !$("ctxBookTitle").value.trim()) $("ctxBookTitle").value = m.title;
       if (m.author) $("ctxAuthor").value = m.author;
       if (m.binding || m.publishedDate) {
         $("ctxEdition").value = [m.publishedDate?.slice(0, 4), m.binding].filter(Boolean).join(" ");
       }
       if (m.publisher || m.pages) {
-        $("ctxPublisher").value = [m.publisher, m.pages ? `${m.pages} pages` : ""].filter(Boolean).join(" • ");
+        $("ctxPublisher").value = [m.publisher, m.pages ? `${m.pages} pages` : ""]
+          .filter(Boolean)
+          .join(" • ");
       }
       const conflictNote =
         res.conflicts.length > 0
@@ -865,6 +950,8 @@ function initEvents() {
     document.querySelectorAll(".sidebar .nav-item").forEach(btn => {
       const match = navBtn ? btn === navBtn : btn.dataset.view === viewId;
       btn.classList.toggle("active", match);
+      if (match) btn.setAttribute("aria-current", "page");
+      else btn.removeAttribute("aria-current");
     });
 
     if (viewId === "viewOverview") platformTabs?.renderOverview();
@@ -905,12 +992,15 @@ function initEvents() {
       }
       if (book.authors && !$("ctxAuthor").value.trim()) {
         $("ctxAuthor").value = book.authors;
+        state.bookInputSources.author = "Google Books lookup";
       }
       if (book.publishedDate && !$("ctxEdition").value.trim()) {
         $("ctxEdition").value = `${book.publishedDate.slice(0, 4)} Edition`;
+        state.bookInputSources.edition = "Google Books lookup";
       }
       if (book.description && !$("editHighlights").value.trim()) {
         $("editHighlights").value = book.description;
+        state.bookInputSources.description = "Google Books lookup";
       }
       updateSerpAndScore();
       showToast(`Enriched from Google Books (${book.title})`, "success");

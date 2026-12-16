@@ -5,6 +5,18 @@
 import http from "http";
 import https from "https";
 
+function safeUrlForLogs(targetUrl) {
+  try {
+    const parsed = new URL(targetUrl);
+    for (const key of ["api_key", "key", "token", "access_token", "assertion"]) {
+      if (parsed.searchParams.has(key)) parsed.searchParams.set(key, "[redacted]");
+    }
+    return parsed.toString();
+  } catch {
+    return "[invalid URL]";
+  }
+}
+
 function rawHttpRequest(targetUrl, options = {}) {
   return new Promise((resolve, reject) => {
     const parsed = new URL(targetUrl);
@@ -22,12 +34,19 @@ function rawHttpRequest(targetUrl, options = {}) {
         ...(options.headers || {}),
       },
       timeout: options.timeoutMs || 15000,
+      ...(options.lookup ? { lookup: options.lookup } : {}),
     };
 
     const req = client.request(reqOptions, res => {
       let body = "";
+      let bodyBytes = 0;
       res.setEncoding("utf8");
       res.on("data", chunk => {
+        bodyBytes += Buffer.byteLength(chunk, "utf8");
+        if (bodyBytes > (options.maxResponseBytes || 15 * 1024 * 1024)) {
+          req.destroy(new Error("Response body exceeded the configured size limit."));
+          return;
+        }
         body += chunk;
       });
       res.on("end", () => {
@@ -42,7 +61,11 @@ function rawHttpRequest(targetUrl, options = {}) {
     req.on("error", reject);
     req.on("timeout", () => {
       req.destroy();
-      reject(new Error(`Request timed out after ${options.timeoutMs || 15000}ms: ${targetUrl}`));
+      reject(
+        new Error(
+          `Request timed out after ${options.timeoutMs || 15000}ms: ${safeUrlForLogs(targetUrl)}`,
+        ),
+      );
     });
 
     if (options.body) {
@@ -66,7 +89,7 @@ export async function requestWithRetry(targetUrl, options = {}, maxRetries = 3) 
       });
 
       if (res.status === 429 || res.status >= 500) {
-        lastError = new Error(`HTTP ${res.status} from ${targetUrl}`);
+        lastError = new Error(`HTTP ${res.status} from ${safeUrlForLogs(targetUrl)}`);
         if (attempt < maxRetries - 1) {
           await sleep(400 * Math.pow(2, attempt));
           continue;
@@ -81,5 +104,5 @@ export async function requestWithRetry(targetUrl, options = {}, maxRetries = 3) 
       }
     }
   }
-  throw lastError || new Error(`Request failed: ${targetUrl}`);
+  throw lastError || new Error(`Request failed: ${safeUrlForLogs(targetUrl)}`);
 }

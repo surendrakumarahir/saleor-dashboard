@@ -2,29 +2,13 @@
  * API Client for SEO & Trend Studio backend proxy
  */
 
-const TOKEN_STORAGE_KEY = "seo_studio_saleor_token";
-
-export function getSavedToken() {
-  return localStorage.getItem(TOKEN_STORAGE_KEY) || "";
-}
-
-export function saveToken(token) {
-  if (token) {
-    localStorage.setItem(TOKEN_STORAGE_KEY, token);
-  } else {
-    localStorage.removeItem(TOKEN_STORAGE_KEY);
-  }
-}
-
 async function request(path, options = {}) {
-  const token = getSavedToken();
   const headers = {
     "Content-Type": "application/json",
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...(options.headers || {}),
   };
 
-  const res = await fetch(path, { ...options, headers });
+  const res = await fetch(path, { credentials: "include", ...options, headers });
   const data = await res.json().catch(() => ({}));
 
   if (!res.ok) {
@@ -35,6 +19,14 @@ async function request(path, options = {}) {
 
 export const api = {
   health: () => request("/api/health"),
+  authSession: () => {
+    localStorage.removeItem("seo_studio_saleor_token");
+    sessionStorage.removeItem("seo_studio_saleor_token");
+    return request("/api/auth/session");
+  },
+  logout: () => request("/api/auth/logout", { method: "POST" }),
+  useSaleorToken: token =>
+    request("/api/auth/token", { method: "POST", body: JSON.stringify({ token }) }),
   login: payload =>
     request("/api/auth/login", {
       method: "POST",
@@ -114,6 +106,10 @@ export const api = {
     ),
   gscInspect: (slug, refresh = false) =>
     request(`/api/gsc/inspect?slug=${encodeURIComponent(slug)}${refresh ? "&refresh=1" : ""}`),
+  gscBulkInspect: payload =>
+    request("/api/gsc/bulk-inspect", { method: "POST", body: JSON.stringify(payload) }),
+  gscBulkIndex: urls =>
+    request("/api/gsc/bulk-index", { method: "POST", body: JSON.stringify({ urls }) }),
   verifyIsbn: isbn => request(`/api/books/verify?isbn=${encodeURIComponent(isbn)}`),
   bulkStart: payload =>
     request("/api/bulk/start", { method: "POST", body: JSON.stringify(payload) }),
@@ -150,21 +146,30 @@ export const api = {
     request("/api/competitors/gap", { method: "POST", body: JSON.stringify(payload) }),
   crawlerRun: payload =>
     request("/api/crawler/run", { method: "POST", body: JSON.stringify(payload) }),
+  crawlerStatus: jobId => request(`/api/crawler/jobs/${encodeURIComponent(jobId)}`),
   crawlerReport: () => request("/api/crawler/report"),
   crawlerResolve: (issueId, resolved = true) =>
-    request("/api/crawler/resolve", { method: "POST", body: JSON.stringify({ issueId, resolved }) }),
+    request("/api/crawler/resolve", {
+      method: "POST",
+      body: JSON.stringify({ issueId, resolved }),
+    }),
   getExamHubs: () => request("/api/trends/exams"),
   getBookOpportunities: q => request(`/api/trends/opportunities?q=${encodeURIComponent(q)}`),
   getRankings: () => request("/api/rankings"),
   addRankingKeyword: payload =>
     request("/api/rankings", { method: "POST", body: JSON.stringify(payload) }),
-  deleteRankingKeyword: id => request(`/api/rankings/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  checkRankingKeyword: id => request(`/api/rankings/check/${encodeURIComponent(id)}`, { method: "POST" }),
+  deleteRankingKeyword: id =>
+    request(`/api/rankings/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  checkRankingKeyword: id =>
+    request(`/api/rankings/check/${encodeURIComponent(id)}`, { method: "POST" }),
   getTopicClusters: () => request("/api/linking/clusters"),
-  getAnalyticsOverview: () => request("/api/analytics/overview"),
+  getAnalyticsOverview: (days = 28) => request(`/api/analytics/overview?days=${days}`),
   getAutomationStatus: () => request("/api/automation/status"),
   toggleAutomationRule: (ruleId, enabled) =>
-    request("/api/automation/toggle", { method: "POST", body: JSON.stringify({ ruleId, enabled }) }),
+    request("/api/automation/toggle", {
+      method: "POST",
+      body: JSON.stringify({ ruleId, enabled }),
+    }),
   runAutomationRule: ruleId =>
     request("/api/automation/run", { method: "POST", body: JSON.stringify({ ruleId }) }),
   getApprovals: (status = "all") => request(`/api/approvals?status=${encodeURIComponent(status)}`),
@@ -174,5 +179,9 @@ export const api = {
     request(`/api/approvals/rollback/${encodeURIComponent(id)}`, { method: "POST" }),
   runAgentAnalysis: () => request("/api/agent/analyze", { method: "POST" }),
   getSettings: () => request("/api/settings"),
+  googleOAuthStatus: () => request("/api/google/oauth/status"),
+  googleOAuthDisconnect: () => request("/api/google/oauth/disconnect", { method: "POST" }),
   createBackup: () => request("/api/settings/backup", { method: "POST" }),
+  restoreBackup: backupId =>
+    request(`/api/settings/backup/${encodeURIComponent(backupId)}`, { method: "POST" }),
 };

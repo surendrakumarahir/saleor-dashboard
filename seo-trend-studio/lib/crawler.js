@@ -4,8 +4,8 @@
 
 import crypto from "crypto";
 import { requestWithRetry } from "./httpClient.js";
-import { assertSafeExternalUrl } from "./security.js";
-import { readJsonFile, writeJsonSerialized } from "./storage.js";
+import { assertSafeExternalUrl, resolvePublicHost } from "./security.js";
+import { readJsonFile, updateJsonSerialized, writeJsonSerialized } from "./storage.js";
 
 const CRAWLER_FILE = "crawler-reports.json";
 
@@ -13,42 +13,150 @@ function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+function decodeXml(value) {
+  return String(value || "")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'");
+}
+
+function getSitemapLocations(xml) {
+  return [...String(xml || "").matchAll(/<loc\b[^>]*>([\s\S]*?)<\/loc>/gi)]
+    .map(match => decodeXml(match[1].trim()))
+    .filter(Boolean);
+}
+
+function parseRobots(xml, userAgent = "*") {
+  const groups = [];
+  let group = { agents: [], rules: [] };
+  for (const raw of String(xml || "").split(/\r?\n/)) {
+    const line = raw.replace(/#.*$/, "").trim();
+    if (!line) continue;
+    const colon = line.indexOf(":");
+    if (colon < 0) continue;
+    const key = line.slice(0, colon).trim().toLowerCase();
+    const value = line.slice(colon + 1).trim();
+    if (key === "user-agent") {
+      if (group.rules.length) {
+        groups.push(group);
+        group = { agents: [], rules: [] };
+      }
+      group.agents.push(value.toLowerCase());
+    } else if ((key === "disallow" || key === "allow") && value)
+      group.rules.push({ type: key, path: value });
+  }
+  if (group.agents.length || group.rules.length) groups.push(group);
+  const applicable = groups.filter(item => item.agents.includes(userAgent.toLowerCase()));
+  const chosen = applicable.length ? applicable : groups.filter(item => item.agents.includes("*"));
+  return chosen.flatMap(item => item.rules);
+}
+
+function isRobotsAllowed(url, rules) {
+  const pathname = new URL(url).pathname;
+  const matched = rules
+    .filter(rule => pathname.startsWith(rule.path))
+    .sort((a, b) => b.path.length - a.path.length)[0];
+  return !matched || matched.type === "allow";
+}
+
+function decodeHtmlText(value) {
+  return String(value || "")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function parseAttributes(tag) {
+  const attrs = {};
+  const pattern = /([\w:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
+  let match;
+  while ((match = pattern.exec(tag))) {
+    const name = match[1].toLowerCase();
+    attrs[name] = match[2] ?? match[3] ?? match[4] ?? "";
+  }
+  return attrs;
+}
+
+async function fetchSafeUrl(url, allowedHost, maxRedirects = 4) {
+  let current = url;
+  const redirects = [];
+  for (let i = 0; i <= maxRedirects; i++) {
+    const resolved = await resolvePublicHost(current, [allowedHost]);
+    current = resolved.url;
+    const response = await requestWithRetry(
+      current,
+      { timeoutMs: 12000, lookup: resolved.lookup },
+      1,
+    );
+    if (![301, 302, 303, 307, 308].includes(response.status))
+      return { response, finalUrl: current, redirects };
+    const location = response.headers.location;
+    if (!location) return { response, finalUrl: current, redirects };
+    const next = new URL(location, current).toString();
+    redirects.push({ from: current, to: next, status: response.status });
+    if (i === maxRedirects) throw new Error(`Redirect limit exceeded (${maxRedirects}).`);
+    current = next;
+  }
+  throw new Error("Redirect limit exceeded.");
+}
+
 export function extractPageSeoSignals(html, pageUrl, status, responseTimeMs, headers = {}) {
   const snippet = String(html || "").slice(0, 250000);
   const titleMatch = snippet.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-  const title = titleMatch ? titleMatch[1].replace(/\s+/g, " ").trim() : "";
+  const title = titleMatch ? decodeHtmlText(titleMatch[1]) : "";
 
-  const metaDescMatch =
-    snippet.match(/<meta[^>]*name=["']description["'][^>]*content=["']([\s\S]*?)["'][^>]*>/i) ||
-    snippet.match(/<meta[^>]*content=["']([\s\S]*?)["'][^>]*name=["']description["'][^>]*>/i);
-  const metaDescription = metaDescMatch ? metaDescMatch[1].replace(/\s+/g, " ").trim() : "";
+  const metaTags = [...snippet.matchAll(/<meta\b[^>]*>/gi)].map(match => parseAttributes(match[0]));
+  const descriptionTag = metaTags.find(tag => tag.name?.toLowerCase() === "description");
+  const metaDescription = decodeHtmlText(descriptionTag?.content || "");
 
-  const canonicalMatch =
-    snippet.match(/<link[^>]*rel=["']canonical["'][^>]*href=["']([^"']+)["'][^>]*>/i) ||
-    snippet.match(/<link[^>]*href=["']([^"']+)["'][^>]*rel=["']canonical["'][^>]*>/i);
-  const canonical = canonicalMatch ? canonicalMatch[1].trim() : "";
+  const linkTags = [...snippet.matchAll(/<link\b[^>]*>/gi)].map(match => parseAttributes(match[0]));
+  const canonicalTag = linkTags.find(tag =>
+    tag.rel?.toLowerCase().split(/\s+/).includes("canonical"),
+  );
+  const canonical = canonicalTag?.href?.trim() || "";
 
   const h1Matches = snippet.match(/<h1\b[^>]*>[\s\S]*?<\/h1>/gi) || [];
   const h1Count = h1Matches.length;
 
-  const robotsMeta =
-    snippet.match(/<meta[^>]*name=["']robots["'][^>]*content=["']([^"']+)["'][^>]*>/i)?.[1] || "";
+  const robotsMeta = metaTags
+    .filter(tag => tag.name?.toLowerCase() === "robots")
+    .map(tag => tag.content || "")
+    .join(" ");
   const xRobots = String(headers["x-robots-tag"] || "");
   const isNoindex = `${robotsMeta} ${xRobots}`.toLowerCase().includes("noindex");
 
   // Image alt check
   const imgTags = snippet.match(/<img\b[^>]*>/gi) || [];
   const missingAltCount = imgTags.filter(tag => {
-    const altMatch = tag.match(/\balt=["']([^"']*)["']/i);
-    return !altMatch || !altMatch[1].trim();
+    const attrs = parseAttributes(tag);
+    return !("alt" in attrs) || !attrs.alt.trim();
   }).length;
 
   // JSON-LD validation
-  const jsonLdScripts = [...snippet.matchAll(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)];
+  const jsonLdScripts = [
+    ...snippet.matchAll(
+      /<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi,
+    ),
+  ];
   let invalidJsonLdCount = 0;
   for (const m of jsonLdScripts) {
     try {
-      JSON.parse(m[1].trim());
+      const schema = JSON.parse(m[1].trim());
+      const records = Array.isArray(schema) ? schema : schema?.["@graph"] || [schema];
+      if (
+        !records.some(
+          record => record && typeof record === "object" && record["@context"] && record["@type"],
+        )
+      )
+        invalidJsonLdCount++;
     } catch {
       invalidJsonLdCount++;
     }
@@ -106,38 +214,76 @@ export function createCrawlerService({ storefrontUrl }) {
     let robotsOk = false;
     let sitemapOk = false;
     let sitemapUrls = [];
+    let sitemapSources = [];
+    let robotsRules = [];
 
     try {
-      const robUrl = assertSafeExternalUrl(`${cleanBase}/robots.txt`, [allowedHost]);
-      const r = await requestWithRetry(robUrl, { timeoutMs: 8000 }, 1);
+      const robResolved = await resolvePublicHost(`${cleanBase}/robots.txt`, [allowedHost]);
+      const r = await requestWithRetry(
+        robResolved.url,
+        { timeoutMs: 8000, lookup: robResolved.lookup },
+        1,
+      );
       robotsOk = r.status === 200 && r.body.length > 0;
+      if (robotsOk) {
+        robotsRules = parseRobots(r.body);
+        sitemapSources = [...r.body.matchAll(/^\s*Sitemap\s*:\s*(\S+)/gim)].map(match => match[1]);
+      }
     } catch {
       robotsOk = false;
     }
 
     try {
-      const smUrl = assertSafeExternalUrl(`${cleanBase}/sitemap.xml`, [allowedHost]);
-      const s = await requestWithRetry(smUrl, { timeoutMs: 8000 }, 1);
-      sitemapOk = s.status === 200 && s.body.includes("<url");
-      const locs = [...s.body.matchAll(/<loc>(.*?)<\/loc>/gi)].map(m => m[1].trim());
-      sitemapUrls = locs.slice(0, 100);
+      if (!sitemapSources.length) sitemapSources.push(`${cleanBase}/sitemap.xml`);
+      const processed = new Set();
+      while (sitemapSources.length && processed.size < 10 && sitemapUrls.length < 1000) {
+        const sitemapUrl = sitemapSources.shift();
+        if (processed.has(sitemapUrl)) continue;
+        processed.add(sitemapUrl);
+        const resolved = await resolvePublicHost(sitemapUrl, [allowedHost]);
+        const response = await requestWithRetry(
+          resolved.url,
+          { timeoutMs: 10000, lookup: resolved.lookup },
+          1,
+        );
+        if (response.status !== 200) continue;
+        const locations = getSitemapLocations(response.body);
+        if (/<sitemapindex\b/i.test(response.body))
+          sitemapSources.push(...locations.slice(0, 10 - processed.size));
+        else sitemapUrls.push(...locations);
+      }
+      sitemapUrls = [
+        ...new Set(sitemapUrls.map(url => assertSafeExternalUrl(url, [allowedHost]))),
+      ].slice(0, 1000);
+      sitemapOk = sitemapUrls.length > 0;
     } catch {
       sitemapOk = false;
     }
 
-    return { robotsOk, sitemapOk, sitemapUrlsCount: sitemapUrls.length, sitemapUrls };
+    return {
+      robotsOk,
+      sitemapOk,
+      sitemapUrlsCount: sitemapUrls.length,
+      sitemapUrls,
+      robotsRules,
+      sitemapSourcesProcessed: sitemapSources.length,
+    };
   }
 
-  async function runAudit({ urls = [], maxPages = 20 }) {
+  async function runAudit({ urls = [], maxPages = 20, onProgress = null }) {
     const cap = Math.min(Math.max(1, parseInt(maxPages, 10) || 20), 50);
-    const seedUrls = (Array.isArray(urls) && urls.length > 0 ? urls : [storefrontUrl])
-      .map(u => assertSafeExternalUrl(u, [allowedHost]));
+    const seedUrls = (Array.isArray(urls) && urls.length > 0 ? urls : [storefrontUrl]).map(u =>
+      assertSafeExternalUrl(u, [allowedHost]),
+    );
 
     const visited = new Set();
     const queue = [...seedUrls];
     const pages = [];
 
     const infra = await validateRobotsAndSitemap(storefrontUrl);
+    if (!urls.length && infra.sitemapUrls.length) {
+      queue.splice(0, queue.length, ...infra.sitemapUrls.slice(0, cap));
+    }
 
     while (queue.length > 0 && visited.size < cap) {
       const current = queue.shift();
@@ -146,11 +292,35 @@ export function createCrawlerService({ storefrontUrl }) {
 
       try {
         const safeUrl = assertSafeExternalUrl(current, [allowedHost]);
+        if (!isRobotsAllowed(safeUrl, infra.robotsRules)) {
+          pages.push({
+            url: safeUrl,
+            status: 0,
+            responseTimeMs: 0,
+            error: "Blocked by robots.txt.",
+            title: "",
+            metaDescription: "",
+            canonical: "",
+            h1Count: 0,
+            isNoindex: false,
+            missingAltCount: 0,
+            jsonLdCount: 0,
+            invalidJsonLdCount: 0,
+            hasViewport: false,
+            internalLinks: [],
+            robotsBlocked: true,
+          });
+          if (typeof onProgress === "function")
+            onProgress({ visited: pages.length, limit: cap, currentUrl: safeUrl });
+          continue;
+        }
         const start = Date.now();
-        const res = await requestWithRetry(safeUrl, { timeoutMs: 12000 }, 1);
+        const { response: res, finalUrl, redirects } = await fetchSafeUrl(safeUrl, allowedHost);
         const elapsed = Date.now() - start;
 
-        const signals = extractPageSeoSignals(res.body, safeUrl, res.status, elapsed, res.headers);
+        const signals = extractPageSeoSignals(res.body, finalUrl, res.status, elapsed, res.headers);
+        signals.requestedUrl = safeUrl;
+        signals.redirects = redirects;
         pages.push(signals);
 
         if (urls.length === 0) {
@@ -180,6 +350,9 @@ export function createCrawlerService({ storefrontUrl }) {
       }
 
       await sleep(120);
+      if (typeof onProgress === "function") {
+        onProgress({ visited: pages.length, limit: cap, currentUrl: current });
+      }
     }
 
     // Detect issues
@@ -187,9 +360,13 @@ export function createCrawlerService({ storefrontUrl }) {
     const titleCounts = new Map();
     const descCounts = new Map();
     for (const p of pages) {
-      if (p.title) titleCounts.set(p.title.toLowerCase(), (titleCounts.get(p.title.toLowerCase()) || 0) + 1);
+      if (p.title)
+        titleCounts.set(p.title.toLowerCase(), (titleCounts.get(p.title.toLowerCase()) || 0) + 1);
       if (p.metaDescription) {
-        descCounts.set(p.metaDescription.toLowerCase(), (descCounts.get(p.metaDescription.toLowerCase()) || 0) + 1);
+        descCounts.set(
+          p.metaDescription.toLowerCase(),
+          (descCounts.get(p.metaDescription.toLowerCase()) || 0) + 1,
+        );
       }
     }
 
@@ -205,9 +382,28 @@ export function createCrawlerService({ storefrontUrl }) {
     };
 
     for (const p of pages) {
-      if (p.status === 404 || p.status >= 500 || p.status === 0) {
-        pushIssue(p.url, "critical", "broken_page", `HTTP ${p.status} ${p.error || "Broken/unreachable page"}`);
+      if (!p.robotsBlocked && (p.status >= 400 || p.status === 0)) {
+        pushIssue(
+          p.url,
+          "critical",
+          "broken_page",
+          `HTTP ${p.status} ${p.error || "Broken/unreachable page"}`,
+        );
       }
+      if (p.redirects?.length)
+        pushIssue(
+          p.requestedUrl || p.url,
+          "info",
+          "redirect",
+          `Page redirected ${p.redirects.length} time(s); final URL: ${p.url}`,
+        );
+      if (p.robotsBlocked)
+        pushIssue(
+          p.url,
+          "info",
+          "robots_blocked",
+          "Page was skipped because robots.txt disallows crawling it.",
+        );
       if (p.url.startsWith("http://")) {
         pushIssue(p.url, "warning", "non_https", "Page uses HTTP instead of HTTPS.");
       }
@@ -216,29 +412,62 @@ export function createCrawlerService({ storefrontUrl }) {
       } else if ((titleCounts.get(p.title.toLowerCase()) || 0) > 1) {
         pushIssue(p.url, "warning", "duplicate_title", `Duplicate title: "${p.title}"`);
       }
+      if (p.title && (p.title.length < 15 || p.title.length > 60))
+        pushIssue(
+          p.url,
+          "info",
+          "title_length",
+          `Title is ${p.title.length} characters; review for clarity and likely truncation (reference range 15–60).`,
+        );
       if (!p.metaDescription) {
         pushIssue(p.url, "warning", "missing_meta", "Missing meta description.");
       } else if ((descCounts.get(p.metaDescription.toLowerCase()) || 0) > 1) {
         pushIssue(p.url, "warning", "duplicate_meta", "Duplicate meta description.");
       }
+      if (p.metaDescription && (p.metaDescription.length < 70 || p.metaDescription.length > 160))
+        pushIssue(
+          p.url,
+          "info",
+          "meta_length",
+          `Meta description is ${p.metaDescription.length} characters; review whether it communicates the page value clearly.`,
+        );
       if (!p.canonical) pushIssue(p.url, "warning", "missing_canonical", "Missing canonical tag.");
       if (p.h1Count === 0) pushIssue(p.url, "warning", "missing_h1", "Missing H1 heading.");
-      if (p.h1Count > 1) pushIssue(p.url, "info", "multiple_h1", `Multiple H1 tags (${p.h1Count}).`);
+      if (p.h1Count > 1)
+        pushIssue(p.url, "info", "multiple_h1", `Multiple H1 tags (${p.h1Count}).`);
       if (p.missingAltCount > 0) {
-        pushIssue(p.url, "warning", "missing_alt", `${p.missingAltCount} image(s) missing alt text.`);
+        pushIssue(
+          p.url,
+          "warning",
+          "missing_alt",
+          `${p.missingAltCount} image(s) missing alt text.`,
+        );
       }
       if (p.isNoindex) pushIssue(p.url, "critical", "noindex", "Page has noindex directive.");
       if (p.invalidJsonLdCount > 0) {
-        pushIssue(p.url, "critical", "invalid_schema", `${p.invalidJsonLdCount} invalid JSON-LD block(s).`);
+        pushIssue(
+          p.url,
+          "critical",
+          "invalid_schema",
+          `${p.invalidJsonLdCount} invalid JSON-LD block(s).`,
+        );
       }
-      if (!p.hasViewport) pushIssue(p.url, "info", "mobile_viewport", "Missing mobile viewport meta tag.");
+      if (!p.hasViewport)
+        pushIssue(p.url, "info", "mobile_viewport", "Missing mobile viewport meta tag.");
       if (p.responseTimeMs > 2500) {
-        pushIssue(p.url, "warning", "slow_ttfb", `Slow response time (${p.responseTimeMs}ms).`);
+        pushIssue(
+          p.url,
+          "warning",
+          "slow_response",
+          `Slow full response time (${p.responseTimeMs}ms).`,
+        );
       }
     }
 
-    if (!infra.robotsOk) pushIssue(storefrontUrl, "warning", "robots_txt", "robots.txt missing or unreachable.");
-    if (!infra.sitemapOk) pushIssue(storefrontUrl, "warning", "sitemap_xml", "sitemap.xml missing or invalid.");
+    if (!infra.robotsOk)
+      pushIssue(storefrontUrl, "warning", "robots_txt", "robots.txt missing or unreachable.");
+    if (!infra.sitemapOk)
+      pushIssue(storefrontUrl, "warning", "sitemap_xml", "sitemap.xml missing or invalid.");
 
     const report = {
       reportId: `crawl_${Date.now()}`,
@@ -261,12 +490,18 @@ export function createCrawlerService({ storefrontUrl }) {
   }
 
   async function resolveIssue(issueId, resolved = true) {
-    const report = getLatestReport();
-    if (!report) return null;
-    const item = report.issues.find(i => i.id === issueId);
-    if (!item) return null;
-    item.resolved = Boolean(resolved);
-    await writeJsonSerialized(CRAWLER_FILE, report, 1);
+    let item = null;
+    await updateJsonSerialized(
+      CRAWLER_FILE,
+      report => {
+        if (!report?.issues) return report;
+        item = report.issues.find(issue => issue.id === issueId) || null;
+        if (item) item.resolved = Boolean(resolved);
+        return report;
+      },
+      null,
+      1,
+    );
     return item;
   }
 
