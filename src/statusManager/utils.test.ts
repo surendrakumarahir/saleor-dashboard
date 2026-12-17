@@ -1,7 +1,12 @@
 import { OrderChargeStatusEnum, OrderStatus } from "@dashboard/graphql";
 
 import { type OpsOrder } from "./types";
-import { calculateRevenueSummary, deriveDefaultStage, getTimeframeDateRange } from "./utils";
+import {
+  calculateRevenueSummary,
+  deriveDefaultStage,
+  getTimeframeDateRange,
+  mapSaleorOrderToOpsOrder,
+} from "./utils";
 
 describe("statusManager utils", () => {
   it("derives default stage correctly from Saleor order status and chargeStatus", () => {
@@ -83,6 +88,52 @@ describe("statusManager utils", () => {
     expect(summary.pendingCollection).toBe(1800);
     expect(summary.rtoLoss).toBe(500);
     expect(summary.collectionPct).toBe(40);
+  });
+
+  it("treats authorized-only fulfilled orders (totalCharged = 0) as unpaid until captured or marked paid", () => {
+    // Arrange
+    const authorizedOnlyNode = {
+      id: "order-auth-1",
+      number: "200",
+      created: new Date().toISOString(),
+      isPaid: false,
+      status: OrderStatus.FULFILLED,
+      chargeStatus: OrderChargeStatusEnum.NONE,
+      authorizeStatus: "FULL" as any,
+      paymentStatus: "NOT_CHARGED" as any,
+      userEmail: "buyer@example.com",
+      channel: { id: "ch1", name: "Channel-INR" },
+      total: { gross: { amount: 646.2, currency: "INR" } },
+      totalAuthorized: { amount: 646.2, currency: "INR" },
+      totalCharged: { amount: 0, currency: "INR" },
+      billingAddress: { firstName: "Sarvesh", lastName: "Ratnakar", phone: "+919022296105" },
+      privateMetadata: [],
+      fulfillments: [],
+    };
+
+    // Act
+    const opsUnpaid = mapSaleorOrderToOpsOrder(authorizedOnlyNode as any);
+    const summaryUnpaid = calculateRevenueSummary([opsUnpaid]);
+
+    const capturedNode = {
+      ...authorizedOnlyNode,
+      chargeStatus: OrderChargeStatusEnum.FULL,
+      totalCharged: { amount: 646.2, currency: "INR" },
+    };
+    const opsCaptured = mapSaleorOrderToOpsOrder(capturedNode as any);
+    const summaryCaptured = calculateRevenueSummary([opsCaptured]);
+
+    // Assert
+    expect(opsUnpaid.paymentVerified).toBe(false);
+    expect(opsUnpaid.advancePaid).toBe(0);
+    expect(summaryUnpaid.totalCollected).toBe(0);
+    expect(summaryUnpaid.pendingCollection).toBe(646.2);
+
+    expect(opsCaptured.isCod).toBe(false);
+    expect(opsCaptured.paymentVerified).toBe(true);
+    expect(opsCaptured.advancePaid).toBe(646.2);
+    expect(summaryCaptured.totalCollected).toBe(646.2);
+    expect(summaryCaptured.pendingCollection).toBe(0);
   });
 
   it("returns empty date range for ALL timeframe and valid ISO range for THIS_MONTH", () => {

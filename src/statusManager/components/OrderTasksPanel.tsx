@@ -1,5 +1,5 @@
 import { Box, Button, Checkbox, Input, Text } from "@saleor/macaw-ui-next";
-import { Plus } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { type FormEvent, useState } from "react";
 
 import { type OpsOrder } from "../types";
@@ -18,6 +18,7 @@ interface OrderTasksPanelProps {
     priority: "High" | "Medium" | "Low",
   ) => void;
   onToggleOrderTask: (orderId: string, taskId: string) => void;
+  onDeleteOrderTask?: (orderId: string, taskId: string) => void;
 }
 
 export const OrderTasksPanel = ({
@@ -26,11 +27,13 @@ export const OrderTasksPanel = ({
   onSelectOrder,
   onAddOrderTask,
   onToggleOrderTask,
+  onDeleteOrderTask,
 }: OrderTasksPanelProps) => {
   const [title, setTitle] = useState("");
   const [selectedOrderId, setSelectedOrderId] = useState(orders[0]?.id ?? "");
   const [assignee, setAssignee] = useState(staffOptions[0]?.label ?? "Admin");
   const [priority, setPriority] = useState<"High" | "Medium" | "Low">("Medium");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "OPEN" | "DONE">("ALL");
 
   const allTasks = orders.flatMap(order =>
     order.tasks.map(task => ({
@@ -39,6 +42,13 @@ export const OrderTasksPanel = ({
       orderNumber: order.number,
     })),
   );
+  const filteredTasks = allTasks.filter(task => {
+    if (statusFilter === "OPEN") return !task.done;
+
+    if (statusFilter === "DONE") return task.done;
+
+    return true;
+  });
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -118,7 +128,20 @@ export const OrderTasksPanel = ({
         </Button>
       </form>
 
-      <div className={styles.tableWrapper}>
+      <div className={styles.controlsGroup}>
+        {(["ALL", "OPEN", "DONE"] as const).map(f => (
+          <Button
+            key={f}
+            size="small"
+            variant={statusFilter === f ? "primary" : "secondary"}
+            onClick={() => setStatusFilter(f)}
+          >
+            {f === "ALL" ? "All" : f === "OPEN" ? "Open" : "Completed"}
+          </Button>
+        ))}
+      </div>
+
+      <div className={styles.tableWrapper} style={{ maxHeight: 500, overflowY: "auto" }}>
         <table className={styles.table}>
           <thead>
             <tr>
@@ -127,19 +150,20 @@ export const OrderTasksPanel = ({
               <th>Order #</th>
               <th>Assigned To</th>
               <th>Priority</th>
+              {onDeleteOrderTask && <th>Action</th>}
             </tr>
           </thead>
           <tbody>
-            {allTasks.length === 0 ? (
+            {filteredTasks.length === 0 ? (
               <tr>
-                <td colSpan={5}>
+                <td colSpan={onDeleteOrderTask ? 6 : 5}>
                   <Text size={2} color="default2">
                     No order tasks yet. Add one above or inside any Order Drawer.
                   </Text>
                 </td>
               </tr>
             ) : (
-              allTasks.map(task => (
+              filteredTasks.map(task => (
                 <tr key={task.id}>
                   <td>
                     <Checkbox
@@ -172,6 +196,17 @@ export const OrderTasksPanel = ({
                       variant={task.priority === "High" ? "danger" : "info"}
                     />
                   </td>
+                  {onDeleteOrderTask && (
+                    <td>
+                      <Button
+                        variant="tertiary"
+                        size="small"
+                        onClick={() => onDeleteOrderTask(task.orderId, task.id)}
+                      >
+                        <Trash2 size={14} />
+                      </Button>
+                    </td>
+                  )}
                 </tr>
               ))
             )}

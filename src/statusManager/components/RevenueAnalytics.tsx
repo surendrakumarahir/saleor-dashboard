@@ -84,10 +84,25 @@ export const RevenueAnalytics = ({ orders, summary }: RevenueAnalyticsProps) => 
   const prepaidOrders = activeOrders.filter(o => !o.isCod);
   const codOrders = activeOrders.filter(o => o.isCod);
   const rtoOrders = orders.filter(o => o.opsStage === "Issue / RTO");
+  const totalOrderValue = Math.round((summary.grossValue + summary.rtoLoss) * 100) / 100;
 
   return (
     <Box display="flex" flexDirection="column" gap={4}>
       <div className={styles.kpiGrid}>
+        <div className={styles.kpiCard}>
+          <Text size={2} color="default2">
+            <FormattedMessage defaultMessage="Total Order Value" id="qbOFp9" />
+          </Text>
+          <Box marginTop={1}>
+            <Text size={6} fontWeight="bold">
+              {summary.currency} {totalOrderValue.toLocaleString()}
+            </Text>
+          </Box>
+          <Text size={1} color="default2">
+            {orders.length} total orders (Active + RTO/Cancelled)
+          </Text>
+        </div>
+
         <div className={styles.kpiCard}>
           <Text size={2} color="default2">
             <FormattedMessage defaultMessage="Gross Order Value" id="SQBtmK" />

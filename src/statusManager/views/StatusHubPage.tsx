@@ -49,6 +49,7 @@ export const StatusHubPage = () => {
     loadNextPage,
     loadPreviousPage,
     orders,
+    allOrders,
     ordersLoading,
     staffOptions,
     revenueSummary,
@@ -65,6 +66,7 @@ export const StatusHubPage = () => {
     updateDeliveryInfo,
     addOrderTask,
     toggleOrderTask,
+    deleteOrderTask,
   } = useStatusManager();
 
   const {
@@ -74,19 +76,28 @@ export const StatusHubPage = () => {
     deleteTodo: deletePersonalTodo,
   } = usePersonalTodos();
 
-  const activeOrder = orders.find(o => o.id === activeOrderId) ?? null;
+  const activeOrder =
+    orders.find(o => o.id === activeOrderId) ??
+    allOrders.find(o => o.id === activeOrderId) ??
+    null;
 
-  const pendingPayCount = orders.filter(o => !o.paymentVerified).length;
-  const codUnconfirmedCount = orders.filter(o => o.isCod && o.codStatus === "Unconfirmed").length;
-  const readyToPackCount = orders.filter(o => o.opsStage === "Ready to Pack").length;
+  const pendingPayCount = allOrders.filter(o => !o.paymentVerified).length;
+  const codUnconfirmedCount = allOrders.filter(
+    o => o.isCod && o.codStatus === "Unconfirmed",
+  ).length;
+  const readyToPackCount = allOrders.filter(o => o.opsStage === "Ready to Pack").length;
   const openPersonalCount = personalTodos.filter(t => !t.done).length;
 
   const handleBulkMoveStage = async (orderIds: string[], stage: OpsStage) => {
-    await Promise.all(orderIds.map(id => setOrderStage(id, stage)));
-    notify({
-      status: "success",
-      text: `${orderIds.length} orders moved to ${stage}`,
-    });
+    const results = await Promise.all(orderIds.map(id => setOrderStage(id, stage)));
+    const successCount = results.filter(Boolean).length;
+
+    if (successCount > 0) {
+      notify({
+        status: "success",
+        text: `${successCount} orders moved to ${stage}`,
+      });
+    }
   };
 
   const handleSendReminder = (order: OpsOrder) => {
@@ -193,7 +204,7 @@ export const StatusHubPage = () => {
             </Text>
             <Box marginTop={1}>
               <Text size={6} fontWeight="bold">
-                {orders.length}
+                {allOrders.length}
               </Text>
             </Box>
           </div>
@@ -311,7 +322,7 @@ export const StatusHubPage = () => {
             )}
 
             {activeTab === "revenue" && (
-              <RevenueAnalytics orders={orders} summary={revenueSummary} />
+              <RevenueAnalytics orders={allOrders} summary={revenueSummary} />
             )}
 
             {activeTab === "payments" && (
@@ -350,6 +361,7 @@ export const StatusHubPage = () => {
                 onSelectOrder={setActiveOrderId}
                 onAddOrderTask={addOrderTask}
                 onToggleOrderTask={toggleOrderTask}
+                onDeleteOrderTask={deleteOrderTask}
               />
             )}
 

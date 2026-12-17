@@ -19107,9 +19107,12 @@ export const StatusHubOrdersDocument = gql`
         id
         created
         number
+        isPaid
         paymentStatus
         status
         chargeStatus
+        authorizeStatus
+        shippingMethodName
         userEmail
         channel {
           id
@@ -19121,6 +19124,14 @@ export const StatusHubOrdersDocument = gql`
             currency
           }
         }
+        totalAuthorized {
+          amount
+          currency
+        }
+        totalCharged {
+          amount
+          currency
+        }
         billingAddress {
           firstName
           lastName
@@ -19129,6 +19140,24 @@ export const StatusHubOrdersDocument = gql`
         privateMetadata {
           key
           value
+        }
+        transactions {
+          id
+          name
+          chargedAmount {
+            amount
+          }
+          authorizedAmount {
+            amount
+          }
+          paymentMethodDetails {
+            ... on OtherPaymentMethodDetails {
+              name
+            }
+            ... on CardPaymentMethodDetails {
+              name
+            }
+          }
         }
         fulfillments {
           id
@@ -19179,6 +19208,44 @@ export function useStatusHubOrdersLazyQuery(baseOptions?: ApolloReactHooks.LazyQ
 export type StatusHubOrdersQueryHookResult = ReturnType<typeof useStatusHubOrdersQuery>;
 export type StatusHubOrdersLazyQueryHookResult = ReturnType<typeof useStatusHubOrdersLazyQuery>;
 export type StatusHubOrdersQueryResult = Apollo.QueryResult<Types.StatusHubOrdersQuery, Types.StatusHubOrdersQueryVariables>;
+export const StatusHubPersonalTodosDocument = gql`
+    query StatusHubPersonalTodos {
+  me {
+    id
+    privateMetadata {
+      key
+      value
+    }
+  }
+}
+    `;
+
+/**
+ * __useStatusHubPersonalTodosQuery__
+ *
+ * To run a query within a React component, call `useStatusHubPersonalTodosQuery` and pass it any options that fit your needs.
+ * When your component renders, `useStatusHubPersonalTodosQuery` returns an object from Apollo Client that contains loading, error, and data properties
+ * you can use to render your UI.
+ *
+ * @param baseOptions options that will be passed into the query, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options;
+ *
+ * @example
+ * const { data, loading, error } = useStatusHubPersonalTodosQuery({
+ *   variables: {
+ *   },
+ * });
+ */
+export function useStatusHubPersonalTodosQuery(baseOptions?: ApolloReactHooks.QueryHookOptions<Types.StatusHubPersonalTodosQuery, Types.StatusHubPersonalTodosQueryVariables>) {
+        const options = {...defaultOptions, ...baseOptions}
+        return ApolloReactHooks.useQuery<Types.StatusHubPersonalTodosQuery, Types.StatusHubPersonalTodosQueryVariables>(StatusHubPersonalTodosDocument, options);
+      }
+export function useStatusHubPersonalTodosLazyQuery(baseOptions?: ApolloReactHooks.LazyQueryHookOptions<Types.StatusHubPersonalTodosQuery, Types.StatusHubPersonalTodosQueryVariables>) {
+          const options = {...defaultOptions, ...baseOptions}
+          return ApolloReactHooks.useLazyQuery<Types.StatusHubPersonalTodosQuery, Types.StatusHubPersonalTodosQueryVariables>(StatusHubPersonalTodosDocument, options);
+        }
+export type StatusHubPersonalTodosQueryHookResult = ReturnType<typeof useStatusHubPersonalTodosQuery>;
+export type StatusHubPersonalTodosLazyQueryHookResult = ReturnType<typeof useStatusHubPersonalTodosLazyQuery>;
+export type StatusHubPersonalTodosQueryResult = Apollo.QueryResult<Types.StatusHubPersonalTodosQuery, Types.StatusHubPersonalTodosQueryVariables>;
 export const MenuCreateDocument = gql`
     mutation MenuCreate($input: MenuCreateInput!) {
   menuCreate(input: $input) {
