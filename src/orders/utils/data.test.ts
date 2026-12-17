@@ -537,7 +537,8 @@ describe("Get the total value of all replaced products", () => {
           __typename: "ProductVariant",
           product: {
             __typename: "Product",
-            isAvailableForPurchase: true,
+            slug: "test-product",
+          isAvailableForPurchase: true,
             id: "UHJvZHVjdDo1",
           },
           stocks: [
@@ -677,7 +678,8 @@ describe("Get the total value of all replaced products", () => {
           product: {
             __typename: "Product",
             id: "UHJvZHVjdDo1",
-            isAvailableForPurchase: true,
+            slug: "test-product",
+          isAvailableForPurchase: true,
           },
         },
         productName: "Lake Tunes",
@@ -792,7 +794,8 @@ describe("Get the total value of all replaced products", () => {
           product: {
             __typename: "Product",
             id: "UHJvZHVjdDo1",
-            isAvailableForPurchase: true,
+            slug: "test-product",
+          isAvailableForPurchase: true,
           },
         },
         productName: "T-shirt",
@@ -912,7 +915,8 @@ describe("Get the total value of all replaced products", () => {
             product: {
               __typename: "Product",
               id: "UHJvZHVjdDo1",
-              isAvailableForPurchase: true,
+              slug: "test-product",
+          isAvailableForPurchase: true,
             },
           },
           productName: "Lake Tunes",
@@ -1032,7 +1036,8 @@ describe("Get the total value of all replaced products", () => {
             product: {
               __typename: "Product",
               id: "UHJvZHVjdDo1",
-              isAvailableForPurchase: true,
+              slug: "test-product",
+          isAvailableForPurchase: true,
             },
           },
           productName: "Lake Tunes",
@@ -1152,7 +1157,8 @@ describe("Get the total value of all replaced products", () => {
             product: {
               __typename: "Product",
               id: "UHJvZHVjdDo1",
-              isAvailableForPurchase: true,
+              slug: "test-product",
+          isAvailableForPurchase: true,
             },
           },
           productName: "T-shirt",
@@ -1272,7 +1278,8 @@ describe("Get the total value of all replaced products", () => {
             product: {
               __typename: "Product",
               id: "UHJvZHVjdDo1",
-              isAvailableForPurchase: true,
+              slug: "test-product",
+          isAvailableForPurchase: true,
             },
           },
           productName: "Lake Tunes",
@@ -1392,7 +1399,8 @@ describe("Get the total value of all replaced products", () => {
             product: {
               __typename: "Product",
               id: "UHJvZHVjdDo1",
-              isAvailableForPurchase: true,
+              slug: "test-product",
+          isAvailableForPurchase: true,
             },
           },
           productName: "Lake Tunes",
@@ -1641,7 +1649,8 @@ describe("Get the total value of all selected products", () => {
           product: {
             __typename: "Product",
             id: "UHJvZHVjdDo1",
-            isAvailableForPurchase: true,
+            slug: "test-product",
+          isAvailableForPurchase: true,
           },
         },
         productName: "Lake Tunes",
@@ -1756,7 +1765,8 @@ describe("Get the total value of all selected products", () => {
           product: {
             __typename: "Product",
             id: "UHJvZHVjdDo1",
-            isAvailableForPurchase: true,
+            slug: "test-product",
+          isAvailableForPurchase: true,
           },
         },
         productName: "Lake Tunes",
@@ -1871,7 +1881,8 @@ describe("Get the total value of all selected products", () => {
           product: {
             __typename: "Product",
             id: "UHJvZHVjdDo1",
-            isAvailableForPurchase: true,
+            slug: "test-product",
+          isAvailableForPurchase: true,
           },
         },
         productName: "T-shirt",
@@ -1991,7 +2002,8 @@ describe("Get the total value of all selected products", () => {
             product: {
               __typename: "Product",
               id: "UHJvZHVjdDo1",
-              isAvailableForPurchase: true,
+              slug: "test-product",
+          isAvailableForPurchase: true,
             },
           },
           productName: "Lake Tunes",
@@ -2111,7 +2123,8 @@ describe("Get the total value of all selected products", () => {
             product: {
               __typename: "Product",
               id: "UHJvZHVjdDo1",
-              isAvailableForPurchase: true,
+              slug: "test-product",
+          isAvailableForPurchase: true,
             },
           },
           productName: "Lake Tunes",
@@ -2231,7 +2244,8 @@ describe("Get the total value of all selected products", () => {
             product: {
               __typename: "Product",
               id: "UHJvZHVjdDo1",
-              isAvailableForPurchase: true,
+              slug: "test-product",
+          isAvailableForPurchase: true,
             },
           },
           productName: "T-shirt",
@@ -2473,7 +2487,8 @@ describe("Merge repeated order lines of fulfillment lines", () => {
             product: {
               __typename: "Product",
               id: "UHJvZHVjdDo1",
-              isAvailableForPurchase: true,
+              slug: "test-product",
+          isAvailableForPurchase: true,
             },
           },
           productName: "Lake Tunes",
@@ -2593,7 +2608,8 @@ describe("Merge repeated order lines of fulfillment lines", () => {
             product: {
               __typename: "Product",
               id: "UHJvZHVjdDo1",
-              isAvailableForPurchase: true,
+              slug: "test-product",
+          isAvailableForPurchase: true,
             },
           },
           productName: "Lake Tunes",
@@ -2713,7 +2729,8 @@ describe("Merge repeated order lines of fulfillment lines", () => {
             product: {
               __typename: "Product",
               id: "UHJvZHVjdDo1",
-              isAvailableForPurchase: true,
+              slug: "test-product",
+          isAvailableForPurchase: true,
             },
           },
           productName: "T-shirt",

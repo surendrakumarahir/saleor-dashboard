@@ -9,13 +9,14 @@ import {
 } from "@dashboard/components/Datagrid/customCells/cells";
 import { type GetCellContentOpts } from "@dashboard/components/Datagrid/Datagrid";
 import { type AvailableColumn } from "@dashboard/components/Datagrid/types";
+import { getProductStorefrontUrl } from "@dashboard/config";
 import { type OrderLineFragment } from "@dashboard/graphql";
 import { commonMessages } from "@dashboard/intl";
 import { getDatagridRowDataIndex, isFirstColumn } from "@dashboard/misc";
 import { type GridCell, type Item } from "@glideapps/glide-data-grid";
 import { type IntlShape } from "react-intl";
 
-import { columnsMessages } from "./messages";
+import { columnsMessages, messages } from "./messages";
 
 export const orderDetailsStaticColumnsAdapter = (
   intl: IntlShape,
@@ -55,6 +56,11 @@ export const orderDetailsStaticColumnsAdapter = (
   {
     id: "isGift",
     title: intl.formatMessage(columnsMessages.isGift),
+    width: 150,
+  },
+  {
+    id: "productUrl",
+    title: intl.formatMessage(columnsMessages.productUrl),
     width: 150,
   },
 ];
@@ -116,6 +122,16 @@ export const createGetCellContent =
           readonly: true,
           allowOverlay: false,
         });
+      case "productUrl":
+        return rowData?.variant?.product?.slug
+          ? buttonCell(intl.formatMessage(messages.openProductUrl), () => {
+              window.open(
+                getProductStorefrontUrl(rowData.variant.product.slug),
+                "_blank",
+                "noopener,noreferrer",
+              );
+            })
+          : readonlyTextCell("-", false);
       case "metadata":
         return buttonCell(intl.formatMessage(commonMessages.viewMetadata), () => {
           onOrderLineShowMetadata(rowData.id);

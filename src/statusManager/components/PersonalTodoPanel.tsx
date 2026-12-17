@@ -115,7 +115,7 @@ export const PersonalTodoPanel = ({
         </Button>
       </form>
 
-      <div className={styles.tableWrapper}>
+      <div className={styles.tableWrapper} style={{ maxHeight: 500, overflowY: "auto" }}>
         <table className={styles.table}>
           <thead>
             <tr>

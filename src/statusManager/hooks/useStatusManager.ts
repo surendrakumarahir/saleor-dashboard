@@ -1,14 +1,15 @@
-import { useQuery } from "@apollo/client";
+import { useApolloClient, useQuery } from "@apollo/client";
 import {
   OrderChargeStatusEnum,
   type OrderListQueryVariables,
   useOrderDetailsQuery,
+  useOrderFulfillmentUpdateTrackingMutation,
   useOrderMarkAsPaidMutation,
   useStaffListQuery,
   useUpdatePrivateMetadataMutation,
 } from "@dashboard/graphql";
 import { useNotifier } from "@dashboard/hooks/useNotifier";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 
 import { statusHubOrdersQuery } from "../queries";
@@ -25,39 +26,104 @@ import {
   calculateRevenueSummary,
   DELIVERY_STEPS,
   getTimeframeDateRange,
+  isSaleorOrderPaid,
   mapSaleorOrderToOpsOrder,
   OPS_METADATA_KEY,
   OPS_STAGES,
+  parseOpsMetadata,
   type StatusHubOrderNode,
 } from "../utils";
 
-const META_STORAGE_KEY = "saleor_status_hub_meta_cache_v1";
+const VALID_TIMEFRAMES: TimeframeKey[] = [
+  "THIS_MONTH",
+  "LAST_MONTH",
+  "LAST_3_MONTHS",
+  "LAST_6_MONTHS",
+  "LAST_YEAR",
+  "ALL",
+];
 
-function loadCachedMetaMap(): Record<string, OpsOrderMetadata> {
-  try {
-    const raw = localStorage.getItem(META_STORAGE_KEY);
-
-    if (raw) {
-      return JSON.parse(raw) as Record<string, OpsOrderMetadata>;
-    }
-  } catch {
-    // Ignore invalid localStorage payload
+function readInitialQueryParams(): {
+  timeframe: TimeframeKey;
+  search: string;
+  delayedOnly: boolean;
+  pageSize: number;
+} {
+  if (typeof window === "undefined") {
+    return { timeframe: "THIS_MONTH", search: "", delayedOnly: false, pageSize: 20 };
   }
 
-  return {};
+  const params = new URLSearchParams(window.location.search);
+  const tf = params.get("tf") as TimeframeKey | null;
+  const timeframe = tf && VALID_TIMEFRAMES.includes(tf) ? tf : "THIS_MONTH";
+  const search = params.get("q") ?? "";
+  const delayedOnly = params.get("delayed") === "1";
+  const rawSize = Number(params.get("limit"));
+  const pageSize = [10, 20, 50, 100].includes(rawSize) ? rawSize : 20;
+
+  return { timeframe, search, delayedOnly, pageSize };
 }
 
 export const useStatusManager = () => {
   const notify = useNotifier();
   const intl = useIntl();
+  const apolloClient = useApolloClient();
+  const initialParams = useMemo(() => readInitialQueryParams(), []);
 
-  const [timeframe, setTimeframe] = useState<TimeframeKey>("THIS_MONTH");
-  const [search, setSearch] = useState("");
-  const [delayedOnly, setDelayedOnly] = useState(false);
+  const [timeframe, setTimeframe] = useState<TimeframeKey>(initialParams.timeframe);
+  const [search, setSearch] = useState(initialParams.search);
+  const [delayedOnly, setDelayedOnly] = useState(initialParams.delayedOnly);
   const [activeOrderId, setActiveOrderId] = useState<string | null>(null);
-  const [pageSize, setPageSizeState] = useState<number>(20);
+  const [pageSize, setPageSizeState] = useState<number>(initialParams.pageSize);
   const [cursor, setCursor] = useState<{ after?: string; before?: string }>({});
-  const [metaMap, setMetaMap] = useState<Record<string, OpsOrderMetadata>>(loadCachedMetaMap);
+  const [optimisticMetaMap, setOptimisticMetaMap] = useState<Record<string, OpsOrderMetadata>>({});
+  const [saving, setSaving] = useState(false);
+  const [allTimeframeNodes, setAllTimeframeNodes] = useState<StatusHubOrderNode[]>([]);
+  const [analyticsRefreshTick, setAnalyticsRefreshTick] = useState(0);
+
+  const optimisticRef = useRef(optimisticMetaMap);
+
+  optimisticRef.current = optimisticMetaMap;
+
+  // Persist filters in URL query string without disrupting pathname tabs
+  useEffect(() => {
+    if (typeof window === "undefined") {
+      return;
+    }
+
+    const params = new URLSearchParams(window.location.search);
+
+    if (timeframe !== "THIS_MONTH") {
+      params.set("tf", timeframe);
+    } else {
+      params.delete("tf");
+    }
+
+    if (search.trim()) {
+      params.set("q", search.trim());
+    } else {
+      params.delete("q");
+    }
+
+    if (delayedOnly) {
+      params.set("delayed", "1");
+    } else {
+      params.delete("delayed");
+    }
+
+    if (pageSize !== 20) {
+      params.set("limit", String(pageSize));
+    } else {
+      params.delete("limit");
+    }
+
+    const qs = params.toString();
+    const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ""}`;
+
+    if (nextUrl !== `${window.location.pathname}${window.location.search}`) {
+      window.history.replaceState(null, "", nextUrl);
+    }
+  }, [timeframe, search, delayedOnly, pageSize]);
 
   const dateRange = useMemo(() => getTimeframeDateRange(timeframe), [timeframe]);
 
@@ -79,7 +145,7 @@ export const useStatusManager = () => {
   const {
     data: ordersData,
     loading: ordersLoading,
-    refetch: refetchOrders,
+    refetch: refetchOrdersQuery,
   } = useQuery<
     {
       orders: {
@@ -104,6 +170,77 @@ export const useStatusManager = () => {
     },
     fetchPolicy: "cache-and-network",
   });
+
+  // Fetch all orders in the current timeframe/search (up to 500) for accurate Revenue & KPIs
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadAllTimeframeOrders = async () => {
+      const collected: StatusHubOrderNode[] = [];
+      let afterCursor: string | undefined;
+      const maxPages = 5;
+
+      for (let page = 0; page < maxPages; page += 1) {
+        try {
+          const res = await apolloClient.query<
+            {
+              orders: {
+                edges: Array<{ node: StatusHubOrderNode }>;
+                pageInfo: { hasNextPage: boolean; endCursor?: string | null };
+              } | null;
+            },
+            OrderListQueryVariables
+          >({
+            query: statusHubOrdersQuery,
+            variables: {
+              first: 100,
+              after: afterCursor,
+              search: search.trim() || undefined,
+              where: dateRange.gte || dateRange.lte ? { createdAt: dateRange } : undefined,
+            },
+            fetchPolicy: "network-only",
+          });
+
+          if (cancelled) {
+            return;
+          }
+
+          const edges = res.data?.orders?.edges ?? [];
+
+          collected.push(...edges.map(e => e.node));
+
+          const info = res.data?.orders?.pageInfo;
+
+          if (!info?.hasNextPage || !info.endCursor) {
+            break;
+          }
+
+          afterCursor = info.endCursor;
+        } catch {
+          break;
+        }
+      }
+
+      if (!cancelled) {
+        setAllTimeframeNodes(collected);
+      }
+    };
+
+    void loadAllTimeframeOrders();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [apolloClient, dateRange, search, analyticsRefreshTick]);
+
+  const refetchOrders = useCallback(async () => {
+    const res = await refetchOrdersQuery();
+
+    setOptimisticMetaMap({});
+    setAnalyticsRefreshTick(t => t + 1);
+
+    return res;
+  }, [refetchOrdersQuery]);
 
   const pageInfo = ordersData?.orders?.pageInfo;
 
@@ -131,8 +268,9 @@ export const useStatusManager = () => {
 
   const [updatePrivateMetadata] = useUpdatePrivateMetadataMutation();
   const [orderMarkAsPaid] = useOrderMarkAsPaidMutation();
+  const [orderFulfillmentUpdateTracking] = useOrderFulfillmentUpdateTrackingMutation();
 
-  // Sync active order's real Saleor privateMetadata & fulfillments into local cache
+  // Sync active order's fresh Saleor privateMetadata & fulfillments into optimistic map
   useEffect(() => {
     const order = activeOrderDetailsData?.order;
 
@@ -140,36 +278,12 @@ export const useStatusManager = () => {
       return;
     }
 
-    const metaEntry = order.privateMetadata?.find(m => m.key === OPS_METADATA_KEY);
-    let parsed: OpsOrderMetadata = {};
+    const parsed = parseOpsMetadata(order.privateMetadata, order.fulfillments);
 
-    if (metaEntry?.value) {
-      try {
-        parsed = JSON.parse(metaEntry.value) as OpsOrderMetadata;
-      } catch {
-        parsed = {};
-      }
-    }
-
-    const firstFulfillment = order.fulfillments?.[0];
-
-    if (firstFulfillment?.trackingNumber && !parsed.trackingId) {
-      parsed.trackingId = firstFulfillment.trackingNumber;
-    }
-
-    setMetaMap(prev => {
-      const next = {
-        ...prev,
-        [order.id]: {
-          ...prev[order.id],
-          ...parsed,
-        },
-      };
-
-      localStorage.setItem(META_STORAGE_KEY, JSON.stringify(next));
-
-      return next;
-    });
+    setOptimisticMetaMap(prev => ({
+      ...prev,
+      [order.id]: parsed,
+    }));
   }, [activeOrderDetailsData]);
 
   const staffOptions = useMemo(() => {
@@ -184,42 +298,104 @@ export const useStatusManager = () => {
 
   const orders: OpsOrder[] = useMemo(() => {
     const edges = ordersData?.orders?.edges ?? [];
-    const mapped = edges.map(edge => mapSaleorOrderToOpsOrder(edge.node, metaMap[edge.node.id]));
+    const mapped = edges.map(edge =>
+      mapSaleorOrderToOpsOrder(edge.node, optimisticMetaMap[edge.node.id]),
+    );
 
     return delayedOnly ? mapped.filter(o => o.delayed) : mapped;
-  }, [ordersData, metaMap, delayedOnly]);
+  }, [ordersData, optimisticMetaMap, delayedOnly]);
 
-  const revenueSummary = useMemo(() => calculateRevenueSummary(orders), [orders]);
+  const allOrders: OpsOrder[] = useMemo(() => {
+    const sourceNodes =
+      allTimeframeNodes.length > 0
+        ? allTimeframeNodes
+        : (ordersData?.orders?.edges.map(e => e.node) ?? []);
+    const mapped = sourceNodes.map(node =>
+      mapSaleorOrderToOpsOrder(node, optimisticMetaMap[node.id]),
+    );
+
+    return delayedOnly ? mapped.filter(o => o.delayed) : mapped;
+  }, [allTimeframeNodes, ordersData, optimisticMetaMap, delayedOnly]);
+
+  const revenueSummary = useMemo(() => calculateRevenueSummary(allOrders), [allOrders]);
+
+  const getBaseMetaForOrder = useCallback(
+    (orderId: string): OpsOrderMetadata => {
+      const node = ordersData?.orders?.edges.find(e => e.node.id === orderId)?.node;
+      const serverMeta = node ? parseOpsMetadata(node.privateMetadata, node.fulfillments) : {};
+      const optimistic = optimisticRef.current[orderId];
+
+      return optimistic ? { ...serverMeta, ...optimistic } : serverMeta;
+    },
+    [ordersData],
+  );
 
   const persistOrderMeta = useCallback(
-    async (orderId: string, updater: (prev: OpsOrderMetadata) => OpsOrderMetadata) => {
-      let updatedMeta: OpsOrderMetadata = {};
+    async (
+      orderId: string,
+      updater: (prev: OpsOrderMetadata) => OpsOrderMetadata,
+    ): Promise<boolean> => {
+      const previousOptimistic = optimisticRef.current[orderId];
+      const baseMeta = getBaseMetaForOrder(orderId);
+      const updatedMeta = updater(baseMeta);
 
-      setMetaMap(prev => {
-        const current = prev[orderId] ?? {};
-
-        updatedMeta = updater(current);
-
-        const next = { ...prev, [orderId]: updatedMeta };
-
-        localStorage.setItem(META_STORAGE_KEY, JSON.stringify(next));
-
-        return next;
-      });
+      setOptimisticMetaMap(prev => ({ ...prev, [orderId]: updatedMeta }));
+      setSaving(true);
 
       try {
-        await updatePrivateMetadata({
+        const res = await updatePrivateMetadata({
           variables: {
             id: orderId,
             input: [{ key: OPS_METADATA_KEY, value: JSON.stringify(updatedMeta) }],
             keysToDelete: [],
           },
         });
+        const errors = res.data?.updatePrivateMetadata?.errors ?? [];
+
+        if (errors.length > 0) {
+          setOptimisticMetaMap(prev => {
+            const next = { ...prev };
+
+            if (previousOptimistic) {
+              next[orderId] = previousOptimistic;
+            } else {
+              delete next[orderId];
+            }
+
+            return next;
+          });
+          notify({
+            status: "error",
+            text: errors[0].message ?? "Could not save order update to server.",
+          });
+
+          return false;
+        }
+
+        return true;
       } catch {
-        // Local cache still preserves state if metadata permission or network fails
+        setOptimisticMetaMap(prev => {
+          const next = { ...prev };
+
+          if (previousOptimistic) {
+            next[orderId] = previousOptimistic;
+          } else {
+            delete next[orderId];
+          }
+
+          return next;
+        });
+        notify({
+          status: "error",
+          text: "Network/permission error: could not save order update to server.",
+        });
+
+        return false;
+      } finally {
+        setSaving(false);
       }
     },
-    [updatePrivateMetadata],
+    [getBaseMetaForOrder, notify, updatePrivateMetadata],
   );
 
   const appendLog = (prev: OpsOrderMetadata, message: string): string[] => {
@@ -242,7 +418,7 @@ export const useStatusManager = () => {
           text: intl.formatMessage({
             defaultMessage:
               "COD order unconfirmed! Confirm via Call/WhatsApp in COD Control first.",
-            id: 'k8/ZzB',
+            id: "k8/ZzB",
           }),
         });
 
@@ -254,7 +430,7 @@ export const useStatusManager = () => {
           status: "error",
           text: intl.formatMessage({
             defaultMessage: "Verify payment first before moving to Ready to Pack.",
-            id: 'SpDbga',
+            id: "SpDbga",
           }),
         });
 
@@ -263,7 +439,7 @@ export const useStatusManager = () => {
 
       const nextStage = OPS_STAGES[idx + 1];
 
-      await persistOrderMeta(order.id, prev => ({
+      const ok = await persistOrderMeta(order.id, prev => ({
         ...prev,
         opsStage: nextStage,
         deliveryStep:
@@ -281,17 +457,19 @@ export const useStatusManager = () => {
         logs: appendLog(prev, `Stage moved to ${nextStage}`),
       }));
 
-      notify({
-        status: "success",
-        text: `Order #${order.number} moved to ${nextStage}`,
-      });
+      if (ok) {
+        notify({
+          status: "success",
+          text: `Order #${order.number} moved to ${nextStage}`,
+        });
+      }
     },
     [intl, notify, persistOrderMeta],
   );
 
   const setOrderStage = useCallback(
-    async (orderId: string, stage: OpsStage) => {
-      await persistOrderMeta(orderId, prev => ({
+    async (orderId: string, stage: OpsStage): Promise<boolean> => {
+      return persistOrderMeta(orderId, prev => ({
         ...prev,
         opsStage: stage,
         logs: appendLog(prev, `Stage updated to ${stage}`),
@@ -315,14 +493,14 @@ export const useStatusManager = () => {
           if (errors.length > 0) {
             notify({ status: "error", text: errors[0].message ?? "Could not mark order as paid" });
           } else {
-            await refetchOrders();
+            await refetchOrdersQuery();
           }
         } catch {
           notify({ status: "error", text: "Failed to execute Saleor markAsPaid mutation" });
         }
       }
 
-      await persistOrderMeta(order.id, prev => ({
+      const ok = await persistOrderMeta(order.id, prev => ({
         ...prev,
         paymentVerified: true,
         isCod: false,
@@ -335,31 +513,32 @@ export const useStatusManager = () => {
         logs: appendLog(prev, "Payment marked Verified & Paid"),
       }));
 
-      notify({
-        status: "success",
-        text: `Order #${order.number} payment verified`,
-      });
+      if (ok) {
+        notify({
+          status: "success",
+          text: `Order #${order.number} payment verified`,
+        });
+      }
     },
-    [notify, orderMarkAsPaid, persistOrderMeta, refetchOrders],
+    [notify, orderMarkAsPaid, persistOrderMeta, refetchOrdersQuery],
   );
 
   const checkLivePayment = useCallback(
     async (order: OpsOrder) => {
-      const res = await refetchOrders();
+      const res = await refetchOrdersQuery();
       const freshNode = res.data?.orders?.edges.find(e => e.node.id === order.id)?.node;
-      const isNowPaid =
-        freshNode?.chargeStatus === OrderChargeStatusEnum.FULL ||
-        freshNode?.chargeStatus === OrderChargeStatusEnum.OVERCHARGED;
+      const isNowPaid = freshNode ? isSaleorOrderPaid(freshNode) : false;
 
       if (isNowPaid) {
         await persistOrderMeta(order.id, prev => ({
           ...prev,
           paymentVerified: true,
+          isCod: false,
           advancePaid: order.amount,
           opsStage: order.opsStage === "Payment Verify" ? "Ready to Pack" : order.opsStage,
-          logs: appendLog(prev, "Live Saleor check confirmed payment is FULL"),
+          logs: appendLog(prev, "Live Saleor check confirmed payment is captured/paid"),
         }));
-        notify({ status: "success", text: `Order #${order.number} is Fully Paid!` });
+        notify({ status: "success", text: `Order #${order.number} is Fully Captured / Paid!` });
       } else {
         notify({
           status: "info",
@@ -371,12 +550,12 @@ export const useStatusManager = () => {
         await refetchActiveOrder();
       }
     },
-    [activeOrderId, notify, persistOrderMeta, refetchActiveOrder, refetchOrders],
+    [activeOrderId, notify, persistOrderMeta, refetchActiveOrder, refetchOrdersQuery],
   );
 
   const updateCodStatus = useCallback(
     async (order: OpsOrder, codStatus: CodConfirmationStatus) => {
-      await persistOrderMeta(order.id, prev => ({
+      const ok = await persistOrderMeta(order.id, prev => ({
         ...prev,
         isCod: true,
         codStatus,
@@ -389,7 +568,10 @@ export const useStatusManager = () => {
               : order.opsStage,
         logs: appendLog(prev, `COD status: ${codStatus}`),
       }));
-      notify({ status: "success", text: `Order #${order.number} COD: ${codStatus}` });
+
+      if (ok) {
+        notify({ status: "success", text: `Order #${order.number} COD: ${codStatus}` });
+      }
     },
     [notify, persistOrderMeta],
   );
@@ -400,12 +582,15 @@ export const useStatusManager = () => {
         await markPaymentVerified(order, `COD-SETTLED-${order.number}`);
       }
 
-      await persistOrderMeta(order.id, prev => ({
+      const ok = await persistOrderMeta(order.id, prev => ({
         ...prev,
         codRemittance,
         logs: appendLog(prev, `COD remittance: ${codRemittance}`),
       }));
-      notify({ status: "success", text: `Order #${order.number} remittance: ${codRemittance}` });
+
+      if (ok) {
+        notify({ status: "success", text: `Order #${order.number} remittance: ${codRemittance}` });
+      }
     },
     [markPaymentVerified, notify, persistOrderMeta],
   );
@@ -414,14 +599,17 @@ export const useStatusManager = () => {
     async (order: OpsOrder, tokenAmount: number) => {
       const nextAdvance = Math.min(order.amount, order.advancePaid + tokenAmount);
 
-      await persistOrderMeta(order.id, prev => ({
+      const ok = await persistOrderMeta(order.id, prev => ({
         ...prev,
         isCod: true,
         advancePaid: nextAdvance,
         codRisk: "Low Risk (Token Paid)",
-        logs: appendLog(prev, `Recorded ₹${tokenAmount} token advance`),
+        logs: appendLog(prev, `Recorded ${order.currency} ${tokenAmount} token advance`),
       }));
-      notify({ status: "success", text: `Recorded token advance on #${order.number}` });
+
+      if (ok) {
+        notify({ status: "success", text: `Recorded token advance on #${order.number}` });
+      }
     },
     [notify, persistOrderMeta],
   );
@@ -439,7 +627,27 @@ export const useStatusManager = () => {
                 ? "Issue / RTO"
                 : order.opsStage;
 
-      await persistOrderMeta(order.id, prev => ({
+      // Sync tracking number to Saleor fulfillment when a fulfillment exists
+      const node = ordersData?.orders?.edges.find(e => e.node.id === order.id)?.node;
+      const firstFulfillment = node?.fulfillments?.[0];
+
+      if (firstFulfillment?.id && trackingId && trackingId !== firstFulfillment.trackingNumber) {
+        try {
+          await orderFulfillmentUpdateTracking({
+            variables: {
+              id: firstFulfillment.id,
+              input: {
+                trackingNumber: trackingId,
+                notifyCustomer: false,
+              },
+            },
+          });
+        } catch {
+          // Non-blocking: still persist Status Hub metadata
+        }
+      }
+
+      const ok = await persistOrderMeta(order.id, prev => ({
         ...prev,
         deliveryStep: stepIndex,
         courier: courier ?? prev.courier ?? order.courier,
@@ -454,12 +662,14 @@ export const useStatusManager = () => {
         logs: appendLog(prev, `Delivery updated: ${DELIVERY_STEPS[stepIndex]}`),
       }));
 
-      notify({
-        status: "success",
-        text: `Order #${order.number} delivery: ${DELIVERY_STEPS[stepIndex]}`,
-      });
+      if (ok) {
+        notify({
+          status: "success",
+          text: `Order #${order.number} delivery: ${DELIVERY_STEPS[stepIndex]}`,
+        });
+      }
     },
-    [notify, persistOrderMeta],
+    [notify, orderFulfillmentUpdateTracking, ordersData, persistOrderMeta],
   );
 
   const addOrderTask = useCallback(
@@ -477,12 +687,15 @@ export const useStatusManager = () => {
         done: false,
       };
 
-      await persistOrderMeta(orderId, prev => ({
+      const ok = await persistOrderMeta(orderId, prev => ({
         ...prev,
         tasks: [newTask, ...(prev.tasks ?? [])],
         logs: appendLog(prev, `Task added: ${title} (${assignee})`),
       }));
-      notify({ status: "success", text: "Order task created" });
+
+      if (ok) {
+        notify({ status: "success", text: "Order task created" });
+      }
     },
     [notify, persistOrderMeta],
   );
@@ -495,6 +708,21 @@ export const useStatusManager = () => {
       }));
     },
     [persistOrderMeta],
+  );
+
+  const deleteOrderTask = useCallback(
+    async (orderId: string, taskId: string) => {
+      const ok = await persistOrderMeta(orderId, prev => ({
+        ...prev,
+        tasks: (prev.tasks ?? []).filter(t => t.id !== taskId),
+        logs: appendLog(prev, "Task removed"),
+      }));
+
+      if (ok) {
+        notify({ status: "info", text: "Order task removed" });
+      }
+    },
+    [notify, persistOrderMeta],
   );
 
   return {
@@ -510,7 +738,9 @@ export const useStatusManager = () => {
     loadNextPage,
     loadPreviousPage,
     orders,
+    allOrders,
     ordersLoading,
+    saving,
     staffOptions,
     revenueSummary,
     activeOrderId,
@@ -526,5 +756,6 @@ export const useStatusManager = () => {
     updateDeliveryInfo,
     addOrderTask,
     toggleOrderTask,
+    deleteOrderTask,
   };
 };
