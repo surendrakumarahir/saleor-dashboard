@@ -24,12 +24,14 @@ export const OrderDetailsRowActions = ({
 }: OrderDetailsRowActionsProps) => {
   const classes = useStyles({ showMetadataButton: true });
   const firstMenuItem = menuItems[0];
+  const secondMenuItem = menuItems[1];
 
   return (
     <div
       className={classes.rowAction}
       style={{
         boxShadow: rightColumnBoxShadow,
+        gridTemplateColumns: secondMenuItem?.Icon ? "1fr auto 1fr auto 1fr" : "1fr auto 1fr",
       }}
     >
       <IconButton
@@ -54,6 +56,21 @@ export const OrderDetailsRowActions = ({
             title={intl.formatMessage(messages.openProductDetail)}
           >
             {firstMenuItem.Icon}
+          </IconButton>
+        </>
+      )}
+      {secondMenuItem?.Icon && (
+        <>
+          <Box height="100%" __width={1} backgroundColor={"default3"} />
+          <IconButton
+            data-test-id="open-product-url-button"
+            disabled={disabled || secondMenuItem.disabled}
+            onClick={() => secondMenuItem.onSelect()}
+            className={classes.ghostIcon}
+            variant="ghost"
+            title={secondMenuItem.label}
+          >
+            {secondMenuItem.Icon}
           </IconButton>
         </>
       )}

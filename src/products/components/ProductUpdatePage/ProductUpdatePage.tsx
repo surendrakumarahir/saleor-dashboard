@@ -20,6 +20,7 @@ import { type InitialPageConstraints } from "@dashboard/components/ModalFilters/
 import { type InitialConstraints } from "@dashboard/components/ModalFilters/entityConfigs/ModalProductFilterProvider";
 import { Savebar } from "@dashboard/components/Savebar";
 import { SeoForm } from "@dashboard/components/SeoForm";
+import { getProductStorefrontUrl } from "@dashboard/config";
 import { useActiveAppExtension } from "@dashboard/extensions/components/AppExtensionContext/AppExtensionContextProvider";
 import { AppWidgets } from "@dashboard/extensions/components/AppWidgets/AppWidgets";
 import { extensionMountPoints } from "@dashboard/extensions/extensionMountPoints";
@@ -63,7 +64,7 @@ import { type FetchMoreProps, type RelayToFlat } from "@dashboard/types";
 import { type UseRichTextResult } from "@dashboard/utils/richText/useRichText";
 import { type OutputData } from "@editorjs/editorjs";
 import { Box, Button, Divider, type Option } from "@saleor/macaw-ui-next";
-import { Copy } from "lucide-react";
+import { Copy, ExternalLink } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
@@ -423,6 +424,30 @@ const ProductUpdatePage = ({
           <>
             <DetailPageLayout>
               <TopNav href={backLinkProductUrl} title={header}>
+                {product?.slug && (
+                  <Button
+                    variant="secondary"
+                    onClick={() =>
+                      window.open(
+                        getProductStorefrontUrl(product.slug),
+                        "_blank",
+                        "noopener,noreferrer",
+                      )
+                    }
+                    title={getProductStorefrontUrl(product.slug)}
+                    data-test-id="open-product-url-button"
+                    style={{ whiteSpace: "nowrap", flexShrink: 0 }}
+                  >
+                    <Box display="flex" alignItems="center" gap={2} style={{ whiteSpace: "nowrap" }}>
+                      <ExternalLink size={16} style={{ flexShrink: 0 }} />
+                      <FormattedMessage
+                        id="Hjs3hX"
+                        defaultMessage="Preview"
+                        description="open product storefront url button"
+                      />
+                    </Box>
+                  </Button>
+                )}
                 {onDuplicate && (
                   <Button
                     variant="secondary"

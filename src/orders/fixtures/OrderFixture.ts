@@ -286,6 +286,7 @@ export class OrderFixture {
         product: {
           __typename: "Product",
           id: "product-id-1",
+          slug: "test-product",
           isAvailableForPurchase: true,
         },
       },
@@ -347,6 +348,7 @@ export class OrderFixture {
             product: {
               __typename: "Product",
               id: "",
+              slug: "",
               isAvailableForPurchase: false,
             },
           },

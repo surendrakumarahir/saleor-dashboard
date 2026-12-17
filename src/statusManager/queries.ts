@@ -22,9 +22,12 @@ export const statusHubOrdersQuery = gql`
           id
           created
           number
+          isPaid
           paymentStatus
           status
           chargeStatus
+          authorizeStatus
+          shippingMethodName
           userEmail
           channel {
             id
@@ -36,6 +39,14 @@ export const statusHubOrdersQuery = gql`
               currency
             }
           }
+          totalAuthorized {
+            amount
+            currency
+          }
+          totalCharged {
+            amount
+            currency
+          }
           billingAddress {
             firstName
             lastName
@@ -44,6 +55,24 @@ export const statusHubOrdersQuery = gql`
           privateMetadata {
             key
             value
+          }
+          transactions {
+            id
+            name
+            chargedAmount {
+              amount
+            }
+            authorizedAmount {
+              amount
+            }
+            paymentMethodDetails {
+              ... on OtherPaymentMethodDetails {
+                name
+              }
+              ... on CardPaymentMethodDetails {
+                name
+              }
+            }
           }
           fulfillments {
             id
@@ -57,6 +86,18 @@ export const statusHubOrdersQuery = gql`
         hasNextPage
         startCursor
         endCursor
+      }
+    }
+  }
+`;
+
+export const statusHubPersonalTodosQuery = gql`
+  query StatusHubPersonalTodos {
+    me {
+      id
+      privateMetadata {
+        key
+        value
       }
     }
   }

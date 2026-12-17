@@ -1,4 +1,5 @@
 import {
+  type OrderAuthorizeStatusEnum,
   OrderChargeStatusEnum,
   type OrderListQuery,
   OrderStatus,
@@ -75,6 +76,7 @@ export function getTimeframeDateRange(timeframe: TimeframeKey): {
 export function deriveDefaultStage(
   status: OrderStatus,
   chargeStatus: OrderChargeStatusEnum,
+  isPaid?: boolean,
 ): OpsStage {
   if (status === OrderStatus.CANCELED || status === OrderStatus.RETURNED) {
     return "Issue / RTO";
@@ -88,7 +90,11 @@ export function deriveDefaultStage(
     return "In Transit";
   }
 
-  if (chargeStatus === OrderChargeStatusEnum.FULL) {
+  if (
+    isPaid ||
+    chargeStatus === OrderChargeStatusEnum.FULL ||
+    chargeStatus === OrderChargeStatusEnum.OVERCHARGED
+  ) {
     return "Ready to Pack";
   }
 
@@ -112,9 +118,34 @@ export function isOrderDelayed(createdIso: string, stage: OpsStage): boolean {
 export type StatusHubOrderNode = NonNullable<
   OrderListQuery["orders"]
 >["edges"][number]["node"] & {
+  isPaid?: boolean;
+  authorizeStatus?: OrderAuthorizeStatusEnum;
+  totalAuthorized?: { amount: number; currency: string } | null;
+  totalCharged?: { amount: number; currency: string } | null;
+  shippingMethodName?: string | null;
   privateMetadata?: Array<{ key: string; value: string }>;
+  transactions?: Array<{
+    id: string;
+    name: string;
+    chargedAmount?: { amount: number } | null;
+    authorizedAmount?: { amount: number } | null;
+    paymentMethodDetails?: { name?: string } | null;
+  }>;
   fulfillments?: Array<{ id: string; status: string; trackingNumber: string }>;
 };
+
+export function isSaleorOrderPaid(node: StatusHubOrderNode): boolean {
+  const amount = node.total?.gross?.amount ?? 0;
+  const totalCharged = node.totalCharged?.amount ?? 0;
+
+  return Boolean(
+    node.isPaid ||
+      node.chargeStatus === OrderChargeStatusEnum.FULL ||
+      node.chargeStatus === OrderChargeStatusEnum.OVERCHARGED ||
+      node.paymentStatus === PaymentChargeStatusEnum.FULLY_CHARGED ||
+      (amount > 0 && totalCharged >= amount),
+  );
+}
 
 export function parseOpsMetadata(
   privateMetadata?: Array<{ key: string; value: string }>,
@@ -142,23 +173,28 @@ export function parseOpsMetadata(
 
 export function mapSaleorOrderToOpsOrder(
   node: StatusHubOrderNode,
-  cachedMeta?: OpsOrderMetadata,
+  optimisticMeta?: OpsOrderMetadata,
 ): OpsOrder {
   const serverMeta = parseOpsMetadata(node.privateMetadata, node.fulfillments);
-  const mergedMeta: OpsOrderMetadata = { ...serverMeta, ...cachedMeta };
+  const mergedMeta: OpsOrderMetadata = optimisticMeta
+    ? { ...serverMeta, ...optimisticMeta }
+    : serverMeta;
 
   const firstName = node.billingAddress?.firstName ?? "";
   const lastName = node.billingAddress?.lastName ?? "";
   const fullName = `${firstName} ${lastName}`.trim() || node.userEmail || "Guest Customer";
   const amount = node.total.gross.amount;
-  const isPaid =
-    node.chargeStatus === OrderChargeStatusEnum.FULL ||
-    node.chargeStatus === OrderChargeStatusEnum.OVERCHARGED ||
-    node.paymentStatus === PaymentChargeStatusEnum.FULLY_CHARGED;
+  const isPaid = isSaleorOrderPaid(node);
+  const capturedFromTransactions = Math.max(
+    node.totalCharged?.amount ?? 0,
+    ...(node.transactions ?? []).map(t => t.chargedAmount?.amount ?? 0),
+  );
 
   const isCod = mergedMeta.isCod ?? !isPaid;
-  const opsStage = mergedMeta.opsStage ?? deriveDefaultStage(node.status, node.chargeStatus);
+  const opsStage =
+    mergedMeta.opsStage ?? deriveDefaultStage(node.status, node.chargeStatus, isPaid);
   const paymentVerified = mergedMeta.paymentVerified ?? isPaid;
+  const defaultAdvancePaid = isPaid ? amount : Math.min(amount, capturedFromTransactions);
 
   return {
     id: node.id,
@@ -181,7 +217,7 @@ export function mapSaleorOrderToOpsOrder(
     codRisk:
       mergedMeta.codRisk ??
       (isCod ? (amount >= 3000 ? "High Risk (High Value)" : "Medium Risk") : "Low Risk"),
-    advancePaid: mergedMeta.advancePaid ?? (isPaid ? amount : 0),
+    advancePaid: mergedMeta.advancePaid ?? defaultAdvancePaid,
     codRemittance:
       mergedMeta.codRemittance ??
       (isPaid
@@ -210,24 +246,28 @@ export function buildWhatsAppUrl(phone: string, message: string): string | null 
   return `https://wa.me/${normalized}?text=${encodeURIComponent(message)}`;
 }
 
+const round2 = (n: number): number => Math.round(n * 100) / 100;
+
 export function calculateRevenueSummary(orders: OpsOrder[]): RevenueSummary {
   const currency = orders[0]?.currency ?? "INR";
   const active = orders.filter(o => o.opsStage !== "Issue / RTO");
   const rto = orders.filter(o => o.opsStage === "Issue / RTO");
 
-  const grossValue = active.reduce((sum, o) => sum + o.amount, 0);
-  const prepaidCollected = active
-    .filter(o => !o.isCod && o.paymentVerified)
-    .reduce((sum, o) => sum + o.amount, 0);
-  const codSettled = active
-    .filter(o => o.isCod)
-    .reduce(
-      (sum, o) => sum + (o.codRemittance === "Settled in Bank" ? o.amount : o.advancePaid),
-      0,
-    );
-  const totalCollected = prepaidCollected + codSettled;
-  const pendingCollection = Math.max(0, grossValue - totalCollected);
-  const rtoLoss = rto.reduce((sum, o) => sum + o.amount, 0);
+  const grossValue = round2(active.reduce((sum, o) => sum + o.amount, 0));
+  const prepaidCollected = round2(
+    active.filter(o => !o.isCod && o.paymentVerified).reduce((sum, o) => sum + o.amount, 0),
+  );
+  const codSettled = round2(
+    active
+      .filter(o => o.isCod)
+      .reduce(
+        (sum, o) => sum + (o.codRemittance === "Settled in Bank" ? o.amount : o.advancePaid),
+        0,
+      ),
+  );
+  const totalCollected = round2(prepaidCollected + codSettled);
+  const pendingCollection = round2(Math.max(0, grossValue - totalCollected));
+  const rtoLoss = round2(rto.reduce((sum, o) => sum + o.amount, 0));
   const collectionPct = grossValue > 0 ? Math.round((totalCollected / grossValue) * 100) : 0;
 
   return {

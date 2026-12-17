@@ -2,6 +2,7 @@ import {
   getAbsoluteApiUrl,
   getApiUrl,
   getBlogPostPreviewUrl,
+  getProductStorefrontUrl,
   getStorefrontUrl,
 } from "@dashboard/config";
 
@@ -111,6 +112,26 @@ describe("global config", () => {
       expect(getStorefrontUrl()).toEqual("https://custom-store.easytopick.in");
       expect(getBlogPostPreviewUrl("example-slug")).toEqual(
         "https://custom-store.easytopick.in/blogs/example-slug",
+      );
+    });
+  });
+
+  describe("getProductStorefrontUrl", () => {
+    afterEach(() => {
+      delete window.__SALEOR_CONFIG__.STOREFRONT_URL;
+    });
+
+    it("defaults to https://easytopick.in/india/products/{slug}", () => {
+      expect(getProductStorefrontUrl("pw-physics-med-easy")).toEqual(
+        "https://easytopick.in/india/products/pw-physics-med-easy",
+      );
+    });
+
+    it("uses window.__SALEOR_CONFIG__.STOREFRONT_URL when specified", () => {
+      window.__SALEOR_CONFIG__.STOREFRONT_URL = "https://custom-store.easytopick.in/";
+
+      expect(getProductStorefrontUrl("pw-physics-med-easy")).toEqual(
+        "https://custom-store.easytopick.in/india/products/pw-physics-med-easy",
       );
     });
   });

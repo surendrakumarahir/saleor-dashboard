@@ -1448,7 +1448,8 @@ export const order = (placeholder: string): OrderDetailsWithMetadataFragment => 
               product: {
                 __typename: "Product",
                 id: "UHJvZHVjdDo1",
-                isAvailableForPurchase: true,
+                slug: "test-product",
+          isAvailableForPurchase: true,
               },
               stocks: [
                 {
@@ -1581,7 +1582,8 @@ export const order = (placeholder: string): OrderDetailsWithMetadataFragment => 
               product: {
                 __typename: "Product",
                 id: "UHJvZHVjdDo1",
-                isAvailableForPurchase: true,
+                slug: "test-product",
+          isAvailableForPurchase: true,
               },
               stocks: [
                 {
@@ -1714,6 +1716,7 @@ export const order = (placeholder: string): OrderDetailsWithMetadataFragment => 
         product: {
           __typename: "Product",
           id: "UHJvZHVjdDo1",
+          slug: "test-product",
           isAvailableForPurchase: true,
         },
         stocks: [
@@ -1825,6 +1828,7 @@ export const order = (placeholder: string): OrderDetailsWithMetadataFragment => 
         product: {
           __typename: "Product",
           id: "UHJvZHVjdDo1",
+          slug: "test-product",
           isAvailableForPurchase: true,
         },
         stocks: [
@@ -2105,6 +2109,7 @@ export const draftOrder = (placeholder: string): OrderDetailsWithMetadataFragmen
         product: {
           __typename: "Product",
           id: "UHJvZHVjdDo1",
+          slug: "test-product",
           isAvailableForPurchase: true,
         },
         stocks: [
@@ -2216,6 +2221,7 @@ export const draftOrder = (placeholder: string): OrderDetailsWithMetadataFragmen
         product: {
           __typename: "Product",
           id: "UHJvZHVjdDo1",
+          slug: "test-product",
           isAvailableForPurchase: true,
         },
         stocks: [

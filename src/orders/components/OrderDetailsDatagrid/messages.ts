@@ -35,6 +35,11 @@ export const columnsMessages = defineMessages({
     defaultMessage: "Is gift",
     description: "order line is gift",
   },
+  productUrl: {
+    id: 'V2uWJg',
+    defaultMessage: "Product URL",
+    description: "order line storefront product url column",
+  },
 });
 
 export const messages = defineMessages({
@@ -53,5 +58,9 @@ export const messages = defineMessages({
   showMetadata: {
     id: "IpOugE",
     defaultMessage: "Show metadata",
+  },
+  openProductUrl: {
+    id: 'JBv8wN',
+    defaultMessage: "Preview",
   },
 });
