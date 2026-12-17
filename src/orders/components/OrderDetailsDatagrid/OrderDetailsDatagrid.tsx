@@ -1,7 +1,6 @@
 // @ts-strict-ignore
 import { ColumnPicker } from "@dashboard/components/Datagrid/ColumnPicker/ColumnPicker";
 import { useColumns } from "@dashboard/components/Datagrid/ColumnPicker/useColumns";
-import { ROW_ACTION_BAR_WIDTH } from "@dashboard/components/Datagrid/const";
 import Datagrid from "@dashboard/components/Datagrid/Datagrid";
 import {
   DatagridChangeStateContext,
@@ -9,12 +8,13 @@ import {
 } from "@dashboard/components/Datagrid/hooks/useDatagridChange";
 import { useEmptyColumn } from "@dashboard/components/Datagrid/hooks/useEmptyColumn";
 import { iconSize, iconStrokeWidthBySize } from "@dashboard/components/icons";
+import { getProductStorefrontUrl } from "@dashboard/config";
 import { type OrderLineFragment } from "@dashboard/graphql";
 import useListSettings from "@dashboard/hooks/useListSettings";
 import { productPath } from "@dashboard/products/urls";
 import { ListViews } from "@dashboard/types";
 import { type Theme } from "@glideapps/glide-data-grid";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, Globe } from "lucide-react";
 import { useCallback, useMemo } from "react";
 import { useIntl } from "react-intl";
 import { Link } from "react-router-dom";
@@ -72,20 +72,37 @@ export const OrderDetailsDatagrid = ({
     [visibleColumns, loading, lines, intl, onOrderLineShowMetadata],
   );
   const getMenuItems = useCallback(
-    index => [
-      {
-        disabled: !lines[index]?.variant?.product.id,
-        label: intl.formatMessage(messages.productDetails),
-        Icon: lines[index]?.variant?.product.id ? (
-          <Link to={productPath(lines[index].variant.product.id)} target="_blank">
+    index => {
+      const product = lines[index]?.variant?.product;
+      const storefrontUrl = product?.slug ? getProductStorefrontUrl(product.slug) : undefined;
+
+      return [
+        {
+          disabled: !product?.id,
+          label: intl.formatMessage(messages.productDetails),
+          Icon: product?.id ? (
+            <Link to={productPath(product.id)} target="_blank">
+              <ExternalLink size={iconSize.small} strokeWidth={iconStrokeWidthBySize.small} />
+            </Link>
+          ) : (
             <ExternalLink size={iconSize.small} strokeWidth={iconStrokeWidthBySize.small} />
-          </Link>
-        ) : (
-          <ExternalLink size={iconSize.small} strokeWidth={iconStrokeWidthBySize.small} />
-        ),
-        onSelect: () => false,
-      },
-    ],
+          ),
+          onSelect: () => false,
+        },
+        {
+          disabled: !storefrontUrl,
+          label: storefrontUrl
+            ? `${intl.formatMessage(messages.openProductUrl)} (${storefrontUrl})`
+            : intl.formatMessage(messages.openProductUrl),
+          Icon: <Globe size={iconSize.small} strokeWidth={iconStrokeWidthBySize.small} />,
+          onSelect: () => {
+            if (storefrontUrl) {
+              window.open(storefrontUrl, "_blank", "noopener,noreferrer");
+            }
+          },
+        },
+      ];
+    },
     [intl, lines],
   );
 
@@ -135,7 +152,7 @@ export const OrderDetailsDatagrid = ({
           />
         )}
         renderRowActions={renderRowActions}
-        rowActionBarWidth={ROW_ACTION_BAR_WIDTH}
+        rowActionBarWidth={120}
       />
     </DatagridChangeStateContext.Provider>
   );

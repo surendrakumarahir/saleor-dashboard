@@ -107,6 +107,20 @@ export const getStorefrontUrl = (): string => {
 export const getBlogPostPreviewUrl = (slug?: string): string =>
   slug ? `${getStorefrontUrl()}/blogs/${slug}` : `${getStorefrontUrl()}/blogs`;
 
+export const LIVE_STOREFRONT_URL = "https://easytopick.in";
+
+export const getProductStorefrontUrl = (slug?: string): string => {
+  const configuredEnv = process.env.STOREFRONT_URL?.replace(/\/+$/, "");
+  const configuredWindow = window?.__SALEOR_CONFIG__?.STOREFRONT_URL;
+  const baseUrl =
+    configuredEnv ||
+    (configuredWindow && !configuredWindow.includes("<%=")
+      ? configuredWindow.replace(/\/+$/, "")
+      : LIVE_STOREFRONT_URL);
+
+  return slug ? `${baseUrl}/india/products/${slug}` : `${baseUrl}/india/products`;
+};
+
 export const SW_INTERVAL = parseInt(process.env.SW_INTERVAL ?? "300", 10);
 export const IS_CLOUD_INSTANCE = window.__SALEOR_CONFIG__.IS_CLOUD_INSTANCE === "true";
 

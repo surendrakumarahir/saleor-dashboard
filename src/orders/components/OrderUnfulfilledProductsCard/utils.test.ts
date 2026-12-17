@@ -17,6 +17,7 @@ const line = {
     product: {
       __typename: "Product",
       id: "UHJvZHVjdDoxMTY=",
+      slug: "blue-hoodie-4",
       isAvailableForPurchase: true,
     },
   },
