@@ -57,49 +57,48 @@ export const WHATSAPP_ALERT_TEMPLATES: WhatsAppTemplate[] = [
     id: "out_of_stock_cancel",
     label: "Out of Stock (Cancel)",
     buildSubject: ({ orderNumber }) =>
-      `Important Update: EasyToPick Order #${orderNumber} Cancelled (Out of Stock)`,
+      `Order #${orderNumber} Cancelled – Item Out of Stock | EasyToPick`,
     buildMessage: ({ customerName, orderNumber }) =>
-      `Hi ${customerName}, we're really sorry to inform you that your EasyToPick order #${orderNumber} has been cancelled as the item is currently out of stock. If you have already paid, your full refund will be processed within 3-5 business days. Thank you for your understanding!`,
+      `Hi ${customerName},\n\nWe sincerely apologize, but your EasyToPick order #${orderNumber} has been cancelled as the item is currently out of stock.\n\nIf you have already paid, a full refund will be initiated to your original payment method within 3–5 business days.\n\nThank you for your patience and understanding.\n– Team EasyToPick`,
   },
   {
     id: "out_of_stock_option",
     label: "Out of Stock (Option)",
-    buildSubject: ({ orderNumber }) =>
-      `Action Needed: EasyToPick Order #${orderNumber} - Item Out of Stock`,
+    buildSubject: ({ orderNumber }) => `Action Required: EasyToPick Order #${orderNumber}`,
     buildMessage: ({ customerName, orderNumber }) =>
-      `Hi ${customerName}, thank you for your order #${orderNumber} on EasyToPick! Unfortunately, an item in your order is currently out of stock. Please reply if you would like a similar replacement or a cancellation with full refund. Sorry for the inconvenience!`,
+      `Hi ${customerName},\n\nThank you for shopping with EasyToPick! Unfortunately, an item in your order #${orderNumber} is currently out of stock.\n\nPlease reply with your preference:\n1. Replace with a similar item\n2. Cancel & get a full refund\n\nSorry for the inconvenience – we're here to help!\n– Team EasyToPick`,
   },
   {
     id: "dispatched",
     label: "Order Dispatched",
     buildSubject: ({ orderNumber }) =>
-      `Your EasyToPick Order #${orderNumber} Has Been Dispatched!`,
+      `Good News! Order #${orderNumber} Has Been Dispatched | EasyToPick`,
     buildMessage: ({ customerName, orderNumber }) =>
-      `Hi ${customerName}, great news! Your EasyToPick order #${orderNumber} has been dispatched and is on its way to you. Thank you for shopping with us!`,
+      `Hi ${customerName},\n\nGreat news! Your EasyToPick order #${orderNumber} has been dispatched and is on its way to you.\n\nWe'll keep you posted on the delivery update. Thank you for choosing EasyToPick!\n– Team EasyToPick`,
   },
   {
     id: "out_for_delivery",
     label: "Out for Delivery",
     buildSubject: ({ orderNumber }) =>
-      `Out for Delivery: EasyToPick Order #${orderNumber}`,
+      `Order #${orderNumber} is Out for Delivery Today | EasyToPick`,
     buildMessage: ({ customerName, orderNumber, total }) =>
-      `Hi ${customerName}, your EasyToPick order #${orderNumber}${total ? ` (${total})` : ""} is out for delivery today. Please keep your phone reachable for our delivery partner!`,
+      `Hi ${customerName},\n\nYour EasyToPick order #${orderNumber}${total ? ` (${total})` : ""} is out for delivery today!\n\nPlease keep your phone reachable so our delivery partner can reach you smoothly.\n– Team EasyToPick`,
   },
   {
     id: "cod_confirm",
     label: "COD Confirmation",
     buildSubject: ({ orderNumber }) =>
-      `Please Confirm Your Cash on Delivery Order #${orderNumber} - EasyToPick`,
+      `Please Confirm Your COD Order #${orderNumber} | EasyToPick`,
     buildMessage: ({ customerName, orderNumber, total }) =>
-      `Hi ${customerName}, thank you for placing Cash on Delivery order #${orderNumber}${total ? ` (${total})` : ""} on EasyToPick. Please reply YES to confirm your order so we can dispatch it right away!`,
+      `Hi ${customerName},\n\nThank you for your Cash on Delivery order #${orderNumber}${total ? ` (${total})` : ""} on EasyToPick!\n\nPlease reply YES to confirm your order so we can dispatch it right away.\n– Team EasyToPick`,
   },
   {
     id: "address_issue",
     label: "Address Needed",
     buildSubject: ({ orderNumber }) =>
-      `Delivery Address Confirmation Needed for Order #${orderNumber} - EasyToPick`,
+      `Address Confirmation Needed – Order #${orderNumber} | EasyToPick`,
     buildMessage: ({ customerName, orderNumber }) =>
-      `Hi ${customerName}, we need a quick confirmation regarding your delivery address/details for EasyToPick order #${orderNumber} before we can dispatch it. Please reply with your updated details.`,
+      `Hi ${customerName},\n\nWe need a quick confirmation on your delivery address/contact details for EasyToPick order #${orderNumber} before we dispatch it.\n\nPlease reply with your complete address and landmark so we can deliver without delay.\n– Team EasyToPick`,
   },
 ];
 

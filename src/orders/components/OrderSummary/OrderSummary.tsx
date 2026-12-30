@@ -7,6 +7,7 @@ import { Box, type PropsWithBox, Text } from "@saleor/macaw-ui-next";
 import { useIntl } from "react-intl";
 
 import { LegacyPaymentsApiButtons } from "./LegacyPaymentsApiButtons";
+import styles from "./OrderSummary.module.css";
 import { OrderValue } from "./OrderValue";
 import { PaymentsSummary } from "./PaymentsSummary";
 import { TransactionsApiButtons } from "./TransactionsApiButtons";
@@ -56,8 +57,8 @@ export const OrderSummary = (props: Props) => {
   const editableProps = isEditable ? (props as Props & EditableOrderSummary) : null;
 
   return (
-    <Box padding={6} display="grid" gap={6} data-test-id="OrderSummary">
-      <Box display="flex" justifyContent="space-between" alignItems="center">
+    <Box className={styles.container} data-test-id="OrderSummary">
+      <Box className={styles.header}>
         <Box display="flex" alignItems="center" justifyContent="center" gap={4}>
           <Text size={6} fontWeight="medium">
             {intl.formatMessage({
@@ -98,7 +99,7 @@ export const OrderSummary = (props: Props) => {
         )}
       </Box>
 
-      <Box display="grid" __gridTemplateColumns="1fr 1fr" gap={3}>
+      <Box className={styles.cardsGrid}>
         {isEditable && editableProps ? (
           <OrderValue
             orderSubtotal={order.subtotal}

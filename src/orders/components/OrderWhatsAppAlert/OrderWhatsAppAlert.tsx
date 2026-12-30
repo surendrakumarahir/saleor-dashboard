@@ -8,6 +8,7 @@ import { Mail, MessageCircle, Phone, Send } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
+import styles from "./OrderWhatsAppAlert.module.css";
 import {
   getCustomerEmailFromOrder,
   getCustomerNameFromOrder,
@@ -186,7 +187,7 @@ export const OrderWhatsAppAlert = ({ order, onLogNote }: OrderWhatsAppAlertProps
   const canSendEmail = Boolean(email.trim() && email.includes("@") && message.trim());
 
   return (
-    <DashboardCard data-test-id="order-whatsapp-alert">
+    <DashboardCard data-test-id="order-whatsapp-alert" className={styles.card}>
       <DashboardCard.Header>
         <DashboardCard.Title>
           <Box display="flex" alignItems="center" gap={2}>
@@ -213,7 +214,7 @@ export const OrderWhatsAppAlert = ({ order, onLogNote }: OrderWhatsAppAlertProps
 
       <DashboardCard.Content display="flex" flexDirection="column" gap={3}>
         {/* Channel Switcher */}
-        <Box display="grid" __gridTemplateColumns="1fr 1fr" gap={2}>
+        <Box className={styles.channelGrid}>
           <Button
             type="button"
             size="small"
@@ -301,7 +302,7 @@ export const OrderWhatsAppAlert = ({ order, onLogNote }: OrderWhatsAppAlertProps
           <Text size={2} color="default2">
             <FormattedMessage id="xTcicU" defaultMessage="Quick Templates" />
           </Text>
-          <Box display="flex" flexWrap="wrap" gap={1}>
+          <Box className={styles.templateGrid}>
             {WHATSAPP_ALERT_TEMPLATES.map(template => {
               const isActive = selectedTemplateId === template.id;
 
@@ -325,7 +326,7 @@ export const OrderWhatsAppAlert = ({ order, onLogNote }: OrderWhatsAppAlertProps
             <FormattedMessage id="T7Ry38" defaultMessage="Message" />
           </Text>
           <Textarea
-            rows={4}
+            rows={6}
             value={message}
             onChange={e => {
               setSelectedTemplateId("");
@@ -353,6 +354,7 @@ export const OrderWhatsAppAlert = ({ order, onLogNote }: OrderWhatsAppAlertProps
           <Button
             type="button"
             variant="primary"
+            className={styles.fullWidthBtn}
             onClick={handleSendWhatsApp}
             disabled={!canSendWhatsApp}
             style={{
@@ -361,7 +363,7 @@ export const OrderWhatsAppAlert = ({ order, onLogNote }: OrderWhatsAppAlertProps
               color: canSendWhatsApp ? "#ffffff" : undefined,
             }}
           >
-            <Box display="flex" alignItems="center" gap={2}>
+            <Box display="flex" alignItems="center" justifyContent="center" gap={2}>
               <Send size={14} />
               <FormattedMessage id="6gJtMH" defaultMessage="Send on WhatsApp" />
             </Box>
@@ -370,10 +372,11 @@ export const OrderWhatsAppAlert = ({ order, onLogNote }: OrderWhatsAppAlertProps
           <Button
             type="button"
             variant="primary"
+            className={styles.fullWidthBtn}
             onClick={handleSendEmail}
             disabled={!canSendEmail}
           >
-            <Box display="flex" alignItems="center" gap={2}>
+            <Box display="flex" alignItems="center" justifyContent="center" gap={2}>
               <Mail size={14} />
               <FormattedMessage id="sZRjzc" defaultMessage="Send Email" />
             </Box>

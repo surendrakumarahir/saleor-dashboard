@@ -154,7 +154,7 @@ export const TimelineNote = ({
           }}
         >
           {/* Header row with name, info icon, date */}
-          <Box display="flex" alignItems="center" justifyContent="space-between" marginBottom={2}>
+          <Box className={styles.noteHeader} marginBottom={2}>
             <Box display="flex" alignItems="center" gap={2} flexWrap="wrap">
               {actorLink ? (
                 <Link to={actorLink} style={{ textDecoration: "none" }}>
@@ -238,17 +238,12 @@ export const TimelineNote = ({
               onCancel={() => setShowEdit(false)}
             />
           ) : (
-            <Box display="flex" justifyContent="space-between" gap={3} wordBreak="break-all">
+            <Box className={styles.noteBody}>
               <Text style={{ whiteSpace: "pre-wrap" }}>{message}</Text>
               {(onNoteUpdate || (onSendWhatsApp && message) || (onSendEmail && message)) && (
                 <Box
-                  display="flex"
-                  alignItems="center"
-                  gap={1}
-                  style={{
-                    opacity: isHovered ? 1 : 0,
-                    transition: "opacity 0.15s ease-in-out",
-                  }}
+                  className={styles.noteActions}
+                  data-visible={isHovered ? "true" : "false"}
                 >
                   {onSendWhatsApp && message && (
                     <Button

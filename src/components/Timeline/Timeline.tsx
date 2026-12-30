@@ -78,7 +78,14 @@ export const TimelineAddNote = ({
           <SendFormKeyboardShortcutHint visible={isFocused} />
         </Box>
       </Box>
-      <Box display="flex" justifyContent="flex-end" alignItems="center" gap={2} marginTop={2}>
+      <Box
+        display="flex"
+        justifyContent="flex-end"
+        alignItems="center"
+        flexWrap="wrap"
+        gap={2}
+        marginTop={2}
+      >
         {actions}
         <Button disabled={!canSubmit} onClick={submit} variant="secondary" type="button">
           {buttonLabel ?? defaultButtonLabel}

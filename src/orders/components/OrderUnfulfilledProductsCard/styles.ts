@@ -22,15 +22,36 @@ export const useStyles = makeStyles(
     },
     cardTitle: {
       justifyContent: "space-between",
+      flexWrap: "wrap",
+      gap: theme.spacing(1.5),
       "& > div": {
         "&:first-child": {
-          flex: 0,
+          flex: "0 0 auto",
           whiteSpace: "nowrap",
         },
         "&:last-child": {
           flex: "0 1 auto",
           minWidth: 0,
           marginLeft: theme.spacing(1),
+        },
+      },
+      "& button": {
+        whiteSpace: "nowrap",
+      },
+      [theme.breakpoints.down("sm")]: {
+        flexDirection: "column",
+        alignItems: "flex-start",
+        paddingLeft: theme.spacing(2),
+        paddingRight: theme.spacing(2),
+        "& > div": {
+          "&:last-child": {
+            marginLeft: 0,
+            width: "100%",
+          },
+        },
+        "& button": {
+          flex: "1 1 auto",
+          justifyContent: "center",
         },
       },
     },

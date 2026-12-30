@@ -16,9 +16,24 @@ const useStyles = makeStyles(
       alignItems: "center",
       display: "flex",
       gap: theme.spacing(2),
+      minWidth: 0,
+    },
+    titleRow: {
+      display: "flex",
+      alignItems: "center",
+      flexWrap: "nowrap",
+      minWidth: 0,
+      whiteSpace: "nowrap",
     },
     statusContainer: {
-      marginLeft: theme.spacing(2),
+      marginLeft: theme.spacing(1.5),
+      flexShrink: 0,
+    },
+    dateContainer: {
+      whiteSpace: "nowrap",
+      [theme.breakpoints.down("sm")]: {
+        display: "none",
+      },
     },
   }),
   { name: "OrderDetailsTitle" },
@@ -41,7 +56,7 @@ const Title = (props: TitleProps) => {
 
   return (
     <div className={classes.container}>
-      <Box display="flex" justifyContent="center" alignItems="center">
+      <Box className={classes.titleRow}>
         {intl.formatMessage(
           { id: "AqXzM2", defaultMessage: "Order #{orderNumber}" },
           { orderNumber: order?.number },
@@ -51,7 +66,7 @@ const Title = (props: TitleProps) => {
         </div>
       </Box>
 
-      <div>
+      <div className={classes.dateContainer}>
         {order && order.created ? (
           <Text size={3} fontWeight="regular">
             <DateTime date={order.created} plain />

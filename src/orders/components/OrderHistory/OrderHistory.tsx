@@ -263,7 +263,13 @@ const OrderHistory = ({
                     }
                     actions={
                       customerPhone || customerEmail ? (
-                        <Box display="flex" alignItems="center" gap={2}>
+                        <Box
+                          display="flex"
+                          alignItems="center"
+                          justifyContent="flex-end"
+                          flexWrap="wrap"
+                          gap={2}
+                        >
                           {customerPhone && (
                             <Button
                               type="button"
