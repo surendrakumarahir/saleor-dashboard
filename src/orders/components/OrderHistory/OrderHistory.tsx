@@ -14,11 +14,17 @@ import {
   type OrderNoteUpdateMutation,
 } from "@dashboard/graphql";
 import { type SubmitPromise } from "@dashboard/hooks/useForm";
+import { useNotifier } from "@dashboard/hooks/useNotifier";
 import { ORDER_EVENTS_DOCS_URL } from "@dashboard/links";
+import {
+  openOrderEmail,
+  openOrderWhatsApp,
+} from "@dashboard/orders/components/OrderWhatsAppAlert/whatsAppTemplates";
 import { rippleRefreshedOrderSections } from "@dashboard/orders/ripples/newOrderSummary";
 import { orderUrl } from "@dashboard/orders/urls";
 import { Ripple } from "@dashboard/ripples/components/Ripple";
-import { Box, Text, vars } from "@saleor/macaw-ui-next";
+import { Box, Button, Text, vars } from "@saleor/macaw-ui-next";
+import { Mail, MessageCircle } from "lucide-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { Link } from "react-router-dom";
 
@@ -96,6 +102,10 @@ interface OrderHistoryProps {
   onNoteAdd: (data: FormData) => SubmitPromise;
   onNoteUpdate: (id: string, message: string) => Promise<FetchResult<OrderNoteUpdateMutation>>;
   onNoteUpdateLoading: boolean;
+  customerPhone?: string;
+  customerEmail?: string;
+  customerName?: string;
+  orderNumber?: string;
 }
 
 const OrderHistory = ({
@@ -104,8 +114,88 @@ const OrderHistory = ({
   onNoteAdd,
   onNoteUpdate,
   onNoteUpdateLoading,
+  customerPhone,
+  customerEmail,
+  customerName,
+  orderNumber,
 }: OrderHistoryProps) => {
   const intl = useIntl();
+  const notify = useNotifier();
+
+  const sendNoteToWhatsApp = (rawMessage: string) => {
+    const trimmed = rawMessage.trim();
+
+    if (!trimmed) {
+      return;
+    }
+
+    if (!customerPhone) {
+      notify({
+        status: "error",
+        text: intl.formatMessage({
+          id: 'bYbvGX',
+          defaultMessage: "Customer phone number is not available on this order.",
+        }),
+      });
+
+      return;
+    }
+
+    const prefix = orderNumber
+      ? `Hi ${customerName || "Customer"}, regarding your EasyToPick order #${orderNumber}: `
+      : `Hi ${customerName || "Customer"}, `;
+
+    const opened = openOrderWhatsApp(customerPhone, `${prefix}${trimmed}`);
+
+    if (!opened) {
+      notify({
+        status: "error",
+        text: intl.formatMessage({
+          id: "R5dGxL",
+          defaultMessage: "Invalid customer phone number.",
+        }),
+      });
+    }
+  };
+
+  const sendNoteToEmail = (rawMessage: string) => {
+    const trimmed = rawMessage.trim();
+
+    if (!trimmed) {
+      return;
+    }
+
+    if (!customerEmail) {
+      notify({
+        status: "error",
+        text: intl.formatMessage({
+          id: 'AdVgps',
+          defaultMessage: "Customer email address is not available on this order.",
+        }),
+      });
+
+      return;
+    }
+
+    const subject = orderNumber
+      ? `Update regarding your EasyToPick Order #${orderNumber}`
+      : "Update regarding your EasyToPick Order";
+    const body = orderNumber
+      ? `Hi ${customerName || "Customer"},\n\nRegarding your EasyToPick order #${orderNumber}:\n${trimmed}\n\nThank you,\nEasyToPick`
+      : `Hi ${customerName || "Customer"},\n\n${trimmed}\n\nThank you,\nEasyToPick`;
+
+    const opened = openOrderEmail(customerEmail, subject, body);
+
+    if (!opened) {
+      notify({
+        status: "error",
+        text: intl.formatMessage({
+          id: '0Yabik',
+          defaultMessage: "Invalid customer email address.",
+        }),
+      });
+    }
+  };
 
   return (
     <DashboardCard>
@@ -144,32 +234,92 @@ const OrderHistory = ({
         {history ? (
           <Timeline>
             <Form confirmLeave initial={{ message: "" }} onSubmit={onNoteAdd} resetOnSubmit>
-              {({ change, data, reset, submit, triggerChange }) => (
-                <TimelineAddNote
-                  message={data.message}
-                  reset={reset}
-                  onChange={e => {
-                    change(e);
+              {({ change, data, reset, submit, triggerChange }) => {
+                const isMessageEmpty = data.message.trim().length === 0;
 
-                    // Reset dirty state if message is empty (back to initial state)
-                    if (e.target.value === "") {
-                      triggerChange(false);
+                return (
+                  <TimelineAddNote
+                    message={data.message}
+                    reset={reset}
+                    onChange={e => {
+                      change(e);
+
+                      // Reset dirty state if message is empty (back to initial state)
+                      if (e.target.value === "") {
+                        triggerChange(false);
+                      }
+                    }}
+                    onSubmit={submit}
+                    label={intl.formatMessage({
+                      id: "LgbKvU",
+                      defaultMessage: "Comment",
+                    })}
+                    buttonLabel={
+                      <FormattedMessage
+                        id="H5jL5+"
+                        defaultMessage="Add Comment"
+                        description="button"
+                      />
                     }
-                  }}
-                  onSubmit={submit}
-                  label={intl.formatMessage({
-                    id: "LgbKvU",
-                    defaultMessage: "Comment",
-                  })}
-                  buttonLabel={
-                    <FormattedMessage
-                      id="H5jL5+"
-                      defaultMessage="Add Comment"
-                      description="button"
-                    />
-                  }
-                />
-              )}
+                    actions={
+                      customerPhone || customerEmail ? (
+                        <Box
+                          display="flex"
+                          alignItems="center"
+                          justifyContent="flex-end"
+                          flexWrap="wrap"
+                          gap={2}
+                        >
+                          {customerPhone && (
+                            <Button
+                              type="button"
+                              variant="tertiary"
+                              disabled={isMessageEmpty}
+                              onClick={() => {
+                                const msg = data.message;
+
+                                reset();
+                                submit();
+                                sendNoteToWhatsApp(msg);
+                              }}
+                            >
+                              <Box display="flex" alignItems="center" gap={1}>
+                                <MessageCircle size={14} color="#16a34a" />
+                                <FormattedMessage
+                                  id="qLhKyX"
+                                  defaultMessage="Comment & WhatsApp"
+                                />
+                              </Box>
+                            </Button>
+                          )}
+                          {customerEmail && (
+                            <Button
+                              type="button"
+                              variant="tertiary"
+                              disabled={isMessageEmpty}
+                              onClick={() => {
+                                const msg = data.message;
+
+                                reset();
+                                submit();
+                                sendNoteToEmail(msg);
+                              }}
+                            >
+                              <Box display="flex" alignItems="center" gap={1}>
+                                <Mail size={14} color="#2563eb" />
+                                <FormattedMessage
+                                  id="fjGPhK"
+                                  defaultMessage="Comment & Email"
+                                />
+                              </Box>
+                            </Button>
+                          )}
+                        </Box>
+                      ) : null
+                    }
+                  />
+                );
+              }}
             </Form>
             {(() => {
               const reversedHistory = history.slice().reverse();
@@ -188,6 +338,8 @@ const OrderHistory = ({
                     <TimelineNote
                       onNoteUpdate={onNoteUpdate}
                       onNoteUpdateLoading={onNoteUpdateLoading!}
+                      onSendWhatsApp={customerPhone ? sendNoteToWhatsApp : undefined}
+                      onSendEmail={customerEmail ? sendNoteToEmail : undefined}
                       id={id}
                       date={<OrderHistoryDate date={date} />}
                       actor={toActor(user, app)}
@@ -204,6 +356,8 @@ const OrderHistory = ({
                     <TimelineNote
                       onNoteUpdate={onNoteUpdate}
                       onNoteUpdateLoading={onNoteUpdateLoading!}
+                      onSendWhatsApp={customerPhone ? sendNoteToWhatsApp : undefined}
+                      onSendEmail={customerEmail ? sendNoteToEmail : undefined}
                       relatedId={related.id}
                       id={id}
                       date={<OrderHistoryDate date={date} />}

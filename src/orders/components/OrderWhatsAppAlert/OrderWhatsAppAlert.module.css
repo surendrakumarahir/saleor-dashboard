@@ -1,0 +1,40 @@
+.card {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.channelGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  width: 100%;
+}
+
+.templateGrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.fullWidthBtn {
+  width: 100%;
+  min-height: 40px;
+}
+
+@media (max-width: 768px) {
+  .templateGrid > button {
+    flex: 1 1 calc(50% - 6px);
+    min-width: 130px;
+    justify-content: center;
+  }
+
+  .fullWidthBtn {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 380px) {
+  .templateGrid > button {
+    flex: 1 1 100%;
+  }
+}

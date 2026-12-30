@@ -47,6 +47,12 @@ import OrderInvoiceList from "../OrderInvoiceList";
 import { OrderSummary } from "../OrderSummary/OrderSummary";
 import { OrderTransactionsSection } from "../OrderTransactionsSection/OrderTransactionsSection";
 import OrderUnfulfilledProductsCard from "../OrderUnfulfilledProductsCard/OrderUnfulfilledProductsCard";
+import { OrderWhatsAppAlert } from "../OrderWhatsAppAlert/OrderWhatsAppAlert";
+import {
+  getCustomerEmailFromOrder,
+  getCustomerNameFromOrder,
+  getCustomerPhoneFromOrder,
+} from "../OrderWhatsAppAlert/whatsAppTemplates";
 import { messages } from "./messages";
 import Title from "./Title";
 import {
@@ -397,6 +403,10 @@ const OrderDetailsPage = (props: OrderDetailsPageProps) => {
                 orderCurrency={order?.total?.gross.currency}
                 onNoteAdd={onNoteAdd}
                 onNoteUpdate={onNoteUpdate}
+                customerPhone={getCustomerPhoneFromOrder(order)}
+                customerEmail={getCustomerEmailFromOrder(order)}
+                customerName={getCustomerNameFromOrder(order)}
+                orderNumber={order?.number}
               />
             </DetailPageLayout.Content>
             <DetailPageLayout.RightSidebar>
@@ -409,6 +419,9 @@ const OrderDetailsPage = (props: OrderDetailsPageProps) => {
                 onShippingAddressEdit={onShippingAddressEdit}
                 onProfileView={onProfileView}
               />
+              <CardSpacer />
+              <Divider />
+              <OrderWhatsAppAlert order={order} onLogNote={onNoteAdd} />
               <CardSpacer />
               <Divider />
               <OrderChannelSectionCard channel={order?.channel} />
