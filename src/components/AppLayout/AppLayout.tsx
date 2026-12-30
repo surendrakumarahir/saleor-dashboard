@@ -5,6 +5,7 @@ import type * as React from "react";
 
 import { DevModePanel } from "../DevModePanel/DevModePanel";
 import NavigatorSearch from "../NavigatorSearch";
+import { ScrollRestoration } from "../Router/ScrollRestoration";
 import { useSavebarRef } from "../Savebar/SavebarRefContext";
 import { Sidebar } from "../Sidebar";
 import { SidebarProvider } from "../Sidebar/SidebarContext";
@@ -22,6 +23,7 @@ const AppLayout = ({ children }: AppLayoutProps) => {
 
   return (
     <SidebarProvider>
+      <ScrollRestoration />
       <DevModePanel />
       <NavigatorSearch />
 

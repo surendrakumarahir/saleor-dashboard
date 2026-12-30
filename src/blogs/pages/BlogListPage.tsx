@@ -75,7 +75,7 @@ export const BlogListPage: React.FC = () => {
       last: cursor.before ? pageSize : undefined,
       before: cursor.before,
     },
-    fetchPolicy: "network-only",
+    fetchPolicy: "cache-and-network",
   });
 
   const pageInfo = postsData?.blogPosts?.pageInfo;
@@ -506,7 +506,7 @@ export const BlogListPage: React.FC = () => {
           boxShadow: "0 1px 3px rgba(0,0,0,0.03)",
         }}
       >
-        {postsLoading ? (
+        {postsLoading && posts.length === 0 ? (
           <div style={{ padding: "60px", textAlign: "center", color: "#6b7280" }}>
             <FileText size={32} style={{ margin: "0 auto 12px auto", opacity: 0.5 }} />
             <Text size={3}>Loading articles...</Text>

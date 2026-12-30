@@ -1,6 +1,6 @@
 import { iconSize, iconStrokeWidthBySize } from "@dashboard/components/icons";
 import { Box, Button, Text, Tooltip, vars } from "@saleor/macaw-ui-next";
-import { InfoIcon, LinkIcon, MessageSquareIcon, Pencil } from "lucide-react";
+import { InfoIcon, LinkIcon, Mail, MessageCircle, MessageSquareIcon, Pencil } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FormattedMessage } from "react-intl";
 import { Link } from "react-router-dom";
@@ -20,6 +20,8 @@ interface TimelineNoteProps {
   relatedId?: string;
   onNoteUpdate?: (id: string, message: string) => Promise<unknown>;
   onNoteUpdateLoading?: boolean;
+  onSendWhatsApp?: (message: string) => void;
+  onSendEmail?: (message: string) => void;
   eventData?: unknown;
   isLastInGroup?: boolean;
 }
@@ -33,6 +35,8 @@ export const TimelineNote = ({
   relatedId,
   onNoteUpdate,
   onNoteUpdateLoading,
+  onSendWhatsApp,
+  onSendEmail,
   eventData,
   isLastInGroup,
 }: TimelineNoteProps) => {
@@ -236,22 +240,59 @@ export const TimelineNote = ({
           ) : (
             <Box display="flex" justifyContent="space-between" gap={3} wordBreak="break-all">
               <Text style={{ whiteSpace: "pre-wrap" }}>{message}</Text>
-              {onNoteUpdate && (
+              {(onNoteUpdate || (onSendWhatsApp && message) || (onSendEmail && message)) && (
                 <Box
+                  display="flex"
+                  alignItems="center"
+                  gap={1}
                   style={{
                     opacity: isHovered ? 1 : 0,
                     transition: "opacity 0.15s ease-in-out",
                   }}
                 >
-                  <Button
-                    data-test-id="edit-note"
-                    variant="tertiary"
-                    size="small"
-                    onClick={() => setShowEdit(true)}
-                    icon={
-                      <Pencil size={iconSize.small} strokeWidth={iconStrokeWidthBySize.small} />
-                    }
-                  />
+                  {onSendWhatsApp && message && (
+                    <Button
+                      data-test-id="send-note-whatsapp"
+                      variant="tertiary"
+                      size="small"
+                      title="Send on WhatsApp"
+                      onClick={() => onSendWhatsApp(message)}
+                      icon={
+                        <MessageCircle
+                          size={iconSize.small}
+                          strokeWidth={iconStrokeWidthBySize.small}
+                          color="#16a34a"
+                        />
+                      }
+                    />
+                  )}
+                  {onSendEmail && message && (
+                    <Button
+                      data-test-id="send-note-email"
+                      variant="tertiary"
+                      size="small"
+                      title="Send via Email"
+                      onClick={() => onSendEmail(message)}
+                      icon={
+                        <Mail
+                          size={iconSize.small}
+                          strokeWidth={iconStrokeWidthBySize.small}
+                          color="#2563eb"
+                        />
+                      }
+                    />
+                  )}
+                  {onNoteUpdate && (
+                    <Button
+                      data-test-id="edit-note"
+                      variant="tertiary"
+                      size="small"
+                      onClick={() => setShowEdit(true)}
+                      icon={
+                        <Pencil size={iconSize.small} strokeWidth={iconStrokeWidthBySize.small} />
+                      }
+                    />
+                  )}
                 </Box>
               )}
             </Box>
