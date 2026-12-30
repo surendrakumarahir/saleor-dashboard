@@ -2,12 +2,14 @@ import { Box, type BoxProps } from "@saleor/macaw-ui-next";
 import type * as React from "react";
 
 import { topBarHeight, topBarHeightSubtitle, topBarHeightSubtitleTop } from "../consts";
+import styles from "./TopNavWrapper.module.css";
 
 export const TopNavWrapper = ({
   children,
   withoutBorder,
   hasSubtitle,
   hasSubtitleTop,
+  className,
   ...props
 }: {
   children?: React.ReactNode;
@@ -31,8 +33,7 @@ export const TopNavWrapper = ({
     <Box
       display={hasSubtitle || hasSubtitleTop ? "block" : "flex"}
       alignItems="center"
-      paddingX={6}
-      paddingY={5}
+      className={`${styles.wrapper}${className ? ` ${className}` : ""}`}
       borderBottomWidth={withoutBorder ? 0 : 1}
       borderBottomStyle="solid"
       borderColor="default1"

@@ -56,7 +56,13 @@ export const PaymentsSummary = ({ orderAmounts, order, hasNoPayment, ...props }:
         })}
       />
 
-      <Box marginTop={2} display="flex" gap={3} data-test-id="payment-status-badges">
+      <Box
+        marginTop={2}
+        display="flex"
+        flexWrap="wrap"
+        gap={2}
+        data-test-id="payment-status-badges"
+      >
         <OrderChargeStatusBadge status={order.chargeStatus} />
         <OrderAuthorizeStatusBadge status={order.authorizeStatus} />
       </Box>

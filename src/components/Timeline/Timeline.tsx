@@ -16,6 +16,7 @@ interface TimelineAddNoteProps {
   placeholder?: string;
   buttonLabel?: string | React.ReactNode;
   label?: string;
+  actions?: React.ReactNode;
 }
 
 export const TimelineAddNote = ({
@@ -27,6 +28,7 @@ export const TimelineAddNote = ({
   placeholder,
   buttonLabel,
   label,
+  actions,
 }: TimelineAddNoteProps) => {
   const intl = useIntl();
   const [isFocused, setIsFocused] = useState(false);
@@ -76,7 +78,15 @@ export const TimelineAddNote = ({
           <SendFormKeyboardShortcutHint visible={isFocused} />
         </Box>
       </Box>
-      <Box display="flex" justifyContent="flex-end" alignItems="center" marginTop={2}>
+      <Box
+        display="flex"
+        justifyContent="flex-end"
+        alignItems="center"
+        flexWrap="wrap"
+        gap={2}
+        marginTop={2}
+      >
+        {actions}
         <Button disabled={!canSubmit} onClick={submit} variant="secondary" type="button">
           {buttonLabel ?? defaultButtonLabel}
         </Button>

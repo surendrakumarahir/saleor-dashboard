@@ -9,3 +9,47 @@
 .noteCardHighlight {
   animation: noteHighlight 2s ease-out;
 }
+
+.noteHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.noteBody {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  word-break: break-word;
+}
+
+.noteActions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  opacity: 0;
+  transition: opacity 0.15s ease-in-out;
+}
+
+.noteActions[data-visible="true"] {
+  opacity: 1;
+}
+
+@media (hover: none), (max-width: 768px) {
+  .noteActions {
+    opacity: 1;
+  }
+
+  .noteBody {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .noteActions {
+    align-self: flex-end;
+  }
+}

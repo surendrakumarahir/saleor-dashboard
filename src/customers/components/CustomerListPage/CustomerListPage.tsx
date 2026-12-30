@@ -16,6 +16,7 @@ import {
   getExtensionsItemsForCustomerOverviewActions,
 } from "@dashboard/extensions/getExtensionsItems";
 import { useExtensions } from "@dashboard/extensions/hooks/useExtensions";
+import { getPrevLocationState } from "@dashboard/hooks/useBackLinkWithState";
 import useNavigator from "@dashboard/hooks/useNavigator";
 import { sectionNames } from "@dashboard/intl";
 import {
@@ -26,6 +27,7 @@ import {
 import { Box, Button } from "@saleor/macaw-ui-next";
 import { useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
+import { useLocation } from "react-router";
 
 import { CustomerListDatagrid } from "../CustomerListDatagrid/CustomerListDatagrid";
 import { type CustomerFilterKeys, type CustomerListFilterOpts } from "./filters";
@@ -58,6 +60,7 @@ const CustomerListPage = ({
 }: CustomerListPageProps) => {
   const intl = useIntl();
   const navigate = useNavigator();
+  const location = useLocation();
   const [isFilterPresetOpen, setFilterPresetOpen] = useState(false);
   const { CUSTOMER_OVERVIEW_CREATE, CUSTOMER_OVERVIEW_MORE_ACTIONS } = useExtensions(
     extensionMountPoints.CUSTOMER_LIST,
@@ -144,7 +147,7 @@ const CustomerListPage = ({
           {...customerListProps}
           hasRowHover={!isFilterPresetOpen}
           rowAnchor={customerUrl}
-          onRowClick={id => navigate(customerUrl(id))}
+          onRowClick={id => navigate(customerUrl(id), { state: getPrevLocationState(location) })}
         />
       </Box>
     </>
